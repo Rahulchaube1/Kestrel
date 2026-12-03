@@ -5,6 +5,7 @@
   "creators": [
     {
       "name": "Chaube, Rahul",
+      "orcid": "0009-0005-1518-6295",
       "affiliation": "B.Tech, SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
     }
   ],
@@ -29,9 +30,9 @@
       "scheme": "url"
     },
     {
-      "identifier": "https://rahulchaube1.github.io/Kestrel/Kestrel_IEEE_Paper.pdf",
+      "identifier": "10.5281/zenodo.24802662",
       "relation": "isDocumentedBy",
-      "scheme": "url"
+      "scheme": "doi"
     }
   ]
 }

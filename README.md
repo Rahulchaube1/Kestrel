@@ -10,7 +10,7 @@
   <a href="https://github.com/Rahulchaube1/Kestrel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rahulchaube1/Kestrel/ci.yml?branch=main&style=flat-square&label=CI&color=111111&labelColor=262626" alt="CI" /></a>
   <a href="https://github.com/Rahulchaube1/Kestrel/releases"><img src="https://img.shields.io/github/v/release/Rahulchaube1/Kestrel?style=flat-square&label=Release&color=111111&labelColor=262626" alt="Release" /></a>
   <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb"><img src="https://img.shields.io/badge/Colab-60s_Quickstart-111111?style=flat-square&labelColor=262626" alt="Open in Colab" /></a>
-  <a href="paper/Kestrel_IEEE_Paper.pdf"><img src="https://img.shields.io/badge/Paper-IEEE_PDF-111111?style=flat-square&labelColor=262626" alt="IEEE Research Paper PDF" /></a>
+  <a href="https://doi.org/10.5281/zenodo.24802662"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24802662-111111?style=flat-square&labelColor=262626" alt="DOI 10.5281/zenodo.24802662" /></a>
   <a href="https://rahulchaube1.github.io/Kestrel/"><img src="https://img.shields.io/badge/Docs-Interactive_Site-111111?style=flat-square&labelColor=262626" alt="Interactive Site" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-111111?style=flat-square&labelColor=262626" alt="License: Apache 2.0" /></a>
   <img src="https://img.shields.io/badge/Binary-5.1_MB_Rust-111111?style=flat-square&labelColor=262626" alt="5.1 MB Rust Binary" />
@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://rahulchaube1.github.io/Kestrel/">Interactive Docs</a> &nbsp;·&nbsp;
-  <a href="paper/Kestrel_IEEE_Paper.pdf">IEEE Paper (PDF)</a> &nbsp;·&nbsp;
+  <a href="https://doi.org/10.5281/zenodo.24802662">Published Paper (DOI)</a> &nbsp;·&nbsp;
   <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_agentic_rl_research_study.ipynb">Colab Research Study</a> &nbsp;·&nbsp;
   <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
@@ -302,9 +302,10 @@ Kestrel/
 
 ## Research Paper & Reproducible Google Colab Study
 
-The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training*** (IEEE conference format, Times New Roman, 7 pages) — is included in this repository alongside a self-contained Google Colab project that reproduces every table and figure live:
+The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training*** (IEEE conference format, Times New Roman, 7 pages) — is officially published on **Zenodo (CERN / OpenAIRE)** with a permanent DataCite DOI alongside a self-contained Google Colab project that reproduces every table and figure live:
 
-- **Paper (PDF):** [paper/Kestrel_IEEE_Paper.pdf](paper/Kestrel_IEEE_Paper.pdf) · [Web Mirror](https://rahulchaube1.github.io/Kestrel/Kestrel_IEEE_Paper.pdf)
+- **Published Record (DOI):** [https://doi.org/10.5281/zenodo.24802662](https://doi.org/10.5281/zenodo.24802662) *(All versions: [10.5281/zenodo.24802661](https://doi.org/10.5281/zenodo.24802661))*
+- **Direct PDF:** [paper/Kestrel_IEEE_Paper.pdf](paper/Kestrel_IEEE_Paper.pdf) · [Web Mirror](https://rahulchaube1.github.io/Kestrel/Kestrel_IEEE_Paper.pdf)
 - **Editable Manuscript:** [paper/kestrel_ieee.tex](paper/kestrel_ieee.tex) (IEEEtran LaTeX + BibTeX) · [paper/Kestrel_IEEE_Paper.docx](paper/Kestrel_IEEE_Paper.docx) (Word)
 - **Google Colab Study:** [Run All 5 Experiments in Google Colab](https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_agentic_rl_research_study.ipynb) (`notebooks/kestrel_agentic_rl_research_study.ipynb`)
 - **Artifact Scripts & Raw Data:** [paper/run_experiments.py](paper/run_experiments.py) · [paper/generate_figures.py](paper/generate_figures.py) · [paper/results/experiment_results.json](paper/results/experiment_results.json)
@@ -327,10 +328,12 @@ The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, 
 
 ```bibtex
 @article{chaube2026kestrel,
-  title   = {Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training},
-  author  = {Chaube, Rahul},
-  year    = {2026},
-  url     = {https://github.com/Rahulchaube1/Kestrel}
+  title     = {Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training},
+  author    = {Chaube, Rahul},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24802662},
+  url       = {https://doi.org/10.5281/zenodo.24802662}
 }
 ```
 
@@ -338,7 +341,7 @@ The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, 
 
 ## Author
 
-Built and maintained by **Rahul Chaube**.
+Built and maintained by **Rahul Chaube** ([ORCID](https://orcid.org/0009-0005-1518-6295)).
 
 [Portfolio](https://www.rahulchaube1.com/) · [GitHub](https://github.com/Rahulchaube1) · [LinkedIn](https://www.linkedin.com/in/rahulchaube1) · [Hugging Face](https://huggingface.co/oncody) · [X](https://x.com/RahulChaube_) · [EverestQ](https://www.everestqai.com/) · [Contact](https://www.rahulchaube1.com/contact)
 

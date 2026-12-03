@@ -6,6 +6,7 @@ authors:
   - family-names: "Chaube"
     given-names: "Rahul"
     email: "rc3649@srmist.edu.in"
+    orcid: "https://orcid.org/0009-0005-1518-6295"
     affiliation: "SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
 repository-code: "https://github.com/Rahulchaube1/Kestrel"
 url: "https://rahulchaube1.github.io/Kestrel/"
@@ -39,6 +40,10 @@ preferred-citation:
     - family-names: "Chaube"
       given-names: "Rahul"
       email: "rc3649@srmist.edu.in"
+      orcid: "https://orcid.org/0009-0005-1518-6295"
       affiliation: "SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
   year: 2026
-  url: "https://github.com/Rahulchaube1/Kestrel/blob/main/paper/Kestrel_IEEE_Paper.pdf"
+  doi: "10.5281/zenodo.24802662"
+  publisher:
+    name: "Zenodo"
+  url: "https://doi.org/10.5281/zenodo.24802662"
