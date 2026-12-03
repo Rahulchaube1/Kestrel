@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="amberWing" x1="28" y1="48" x2="128" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB347"/>
+      <stop offset="55%" stop-color="#FF7A18"/>
+      <stop offset="100%" stop-color="#E54D0E"/>
+    </linearGradient>
+    <linearGradient id="cyanWing" x1="228" y1="48" x2="128" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0FCFF"/>
+      <stop offset="45%" stop-color="#6CE5F8"/>
+      <stop offset="100%" stop-color="#1EA7DC"/>
+    </linearGradient>
+    <linearGradient id="headGrad" x1="130" y1="148" x2="178" y2="202" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5CE1F6"/>
+      <stop offset="45%" stop-color="#FF9B30"/>
+      <stop offset="100%" stop-color="#F26419"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="44" fill="#0B0F17"/>
+  <!-- Left aerodynamic wing with CoW tree-fork negative space -->
+  <path d="M32 54 L118 106 L124 134 L124 176 L58 164 L104 148 L72 114 L96 118 L54 88 L88 94 Z" fill="url(#amberWing)"/>
+  <path d="M98 112 L118 130 L118 144 L92 122 Z" fill="#0B0F17"/>
+  <path d="M84 96 L108 116 L102 122 L76 102 Z" fill="#0B0F17"/>
+  <!-- Right aerodynamic wing with CoW tree-fork negative space -->
+  <path d="M224 54 L138 106 L132 134 L132 172 L182 124 L158 122 L202 88 L168 94 Z" fill="url(#cyanWing)"/>
+  <path d="M158 112 L138 130 L138 144 L164 122 Z" fill="#0B0F17"/>
+  <path d="M172 96 L148 116 L154 122 L180 102 Z" fill="#0B0F17"/>
+  <!-- Razor-sharp kestrel head in dive -->
+  <path d="M132 156 L154 146 L174 168 C180 176 180 189 174 198 C171 191 164 187 154 184 L132 174 Z" fill="url(#headGrad)"/>
+  <path d="M161 168 L171 175 L165 178 Z" fill="#0B0F17"/>
+</svg>

@@ -1,0 +1,22 @@
+[package]
+name = "kestrel-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sub-millisecond Linux Kernel OverlayFS, Seccomp-BPF, Namespace, and Firecracker CoW sandbox engine for Agentic RL"
+keywords = ["sandbox", "overlayfs", "seccomp", "rl", "agents"]
+categories = ["os::linux-apis", "virtualization", "science"]
+
+[dependencies]
+anyhow = { workspace = true }
+kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
+libc = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+walkdir = { workspace = true }

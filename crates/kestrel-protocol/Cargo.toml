@@ -1,0 +1,12 @@
+[package]
+name = "kestrel-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared wire protocol and telemetry schemas for the Kestrel Agentic Post-Training runtime"
+keywords = ["rl", "llm", "agents", "sandbox", "post-training"]
+categories = ["science", "development-tools"]
+
+[dependencies]
+serde = { workspace = true }

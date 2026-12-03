@@ -1,0 +1,155 @@
+{
+  "name": "kestrel-rl",
+  "displayName": "Kestrel — Agentic Post-Training Runtime & Mission Control",
+  "description": "Zero-collapse Pre-Flight TBDL auditor, <1ms CoW OverlayFS sandbox runner, 5-stage RL bottleneck auto-tuner, and live Mission Control dashboard for TRL, Halo, Unsloth, vLLM & SGLang.",
+  "version": "0.1.0",
+  "publisher": "rahulchaube1",
+  "license": "Apache-2.0",
+  "icon": "media/icon.png",
+  "homepage": "https://github.com/Rahulchaube1/Kestrel",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Rahulchaube1/Kestrel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Rahulchaube1/Kestrel/issues"
+  },
+  "galleryBanner": {
+    "color": "#0B0F17",
+    "theme": "dark"
+  },
+  "keywords": [
+    "reinforcement-learning",
+    "rlhf",
+    "grpo",
+    "post-training",
+    "ai-agents",
+    "vllm",
+    "sglang",
+    "trl",
+    "unsloth",
+    "rust",
+    "sandbox",
+    "overlayfs"
+  ],
+  "categories": [
+    "Machine Learning",
+    "Data Science",
+    "Debuggers",
+    "Visualization",
+    "Other"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:kestrel.overview",
+    "onCommand:kestrel.openDashboard",
+    "onCommand:kestrel.preflight",
+    "onCommand:kestrel.startDaemon"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "kestrel-sidebar",
+          "title": "Kestrel Runtime",
+          "icon": "media/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "kestrel-sidebar": [
+        {
+          "id": "kestrel.overview",
+          "name": "Mission Control & Telemetry"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "kestrel.openDashboard",
+        "title": "Open Mission Control Dashboard",
+        "category": "Kestrel",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "kestrel.preflight",
+        "title": "Run Zero-Collapse Pre-Flight Audit",
+        "category": "Kestrel",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "kestrel.startDaemon",
+        "title": "Start Runtime Daemon",
+        "category": "Kestrel",
+        "icon": "$(play)"
+      },
+      {
+        "command": "kestrel.stopDaemon",
+        "title": "Stop Runtime Daemon",
+        "category": "Kestrel",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "kestrel.benchSandbox",
+        "title": "Benchmark CoW Sandboxes",
+        "category": "Kestrel",
+        "icon": "$(flame)"
+      },
+      {
+        "command": "kestrel.initConfig",
+        "title": "Initialize kestrel.yaml",
+        "category": "Kestrel",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "kestrel.refresh",
+        "title": "Refresh Live Telemetry",
+        "category": "Kestrel",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "kestrel.openDashboard",
+          "when": "view == kestrel.overview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "kestrel.preflight",
+          "when": "view == kestrel.overview",
+          "group": "navigation@2"
+        },
+        {
+          "command": "kestrel.refresh",
+          "when": "view == kestrel.overview",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Kestrel Runtime",
+      "properties": {
+        "kestrel.daemonUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:7890",
+          "description": "URL of the running Kestrel Rust runtime daemon."
+        },
+        "kestrel.cliCommand": {
+          "type": "string",
+          "default": "kestrel-rl",
+          "description": "CLI command for Kestrel Python SDK (`kestrel-rl` or path to `.venv/bin/kestrel-rl`)."
+        },
+        "kestrel.pollIntervalMs": {
+          "type": "number",
+          "default": 3000,
+          "description": "Telemetry polling interval in milliseconds."
+        }
+      }
+    }
+  }
+}

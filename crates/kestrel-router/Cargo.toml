@@ -1,0 +1,15 @@
+[package]
+name = "kestrel-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-GIL Radix Prefix-Tree KV-affinity session router, spot failover pool, and straggler killer for Agentic RL"
+keywords = ["router", "kv-cache", "vllm", "sglang", "rl"]
+categories = ["network-programming", "science"]
+
+[dependencies]
+anyhow = { workspace = true }
+kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
+parking_lot = { workspace = true }
+serde = { workspace = true }

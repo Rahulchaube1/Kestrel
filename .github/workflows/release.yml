@@ -1,0 +1,168 @@
+name: Release Everywhere (GitHub · PyPI · crates.io · VS Code · Open VSX · GHCR)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+jobs:
+  build-binaries:
+    name: Build Release Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --bin kestrel --target ${{ matrix.target }}
+      - name: Package tarball & SHA256
+        run: |
+          mkdir -p dist
+          tar -czf "dist/kestrel-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" kestrel
+          sha256sum "dist/kestrel-${{ matrix.target }}.tar.gz" > "dist/kestrel-${{ matrix.target }}.tar.gz.sha256" || shasum -a 256 "dist/kestrel-${{ matrix.target }}.tar.gz" > "dist/kestrel-${{ matrix.target }}.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-${{ matrix.target }}
+          path: dist/*
+
+  package-python-and-vscode:
+    name: Build PyPI Wheel & VS Code VSIX
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build Python sdist & wheel
+        run: |
+          pip install build
+          python -m build --outdir dist/python
+      - name: Build VS Code / Open VSX .vsix
+        working-directory: editors/vscode
+        run: |
+          npx --yes @vscode/vsce package --out ../../dist/vscode/kestrel-rl.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-and-vscode
+          path: dist/**
+
+  github-release:
+    name: Publish GitHub Release
+    needs: [build-binaries, package-python-and-vscode]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.tar.gz
+            release-assets/*.sha256
+            release-assets/vscode/*.vsix
+            release-assets/python/*
+
+  publish-pypi:
+    name: Publish kestrel-rl to PyPI
+    needs: [package-python-and-vscode]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        if: ${{ secrets.PYPI_API_TOKEN != '' }}
+        with:
+          name: python-and-vscode
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: ${{ secrets.PYPI_API_TOKEN != '' }}
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist/python
+
+  publish-crates:
+    name: Publish Rust Crates to crates.io
+    needs: [build-binaries]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+      - name: Publish workspace crates in topological order
+        if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          for crate in kestrel-protocol kestrel-profiler kestrel-router kestrel-sandbox kestrel-cli; do
+            cargo publish -p "$crate" --allow-dirty || true
+            sleep 15
+          done
+
+  publish-vscode-and-openvsx:
+    name: Publish to VS Code Marketplace & Open VSX
+    needs: [package-python-and-vscode]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Publish to Visual Studio Marketplace
+        if: ${{ secrets.VSCE_PAT != '' }}
+        working-directory: editors/vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce publish -p "$VSCE_PAT"
+      - name: Publish to Open VSX Registry (Cursor / Windsurf / VSCodium / Eclipse Theia)
+        if: ${{ secrets.OVSX_PAT != '' }}
+        working-directory: editors/vscode
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes ovsx publish -p "$OVSX_PAT"
+
+  publish-docker-ghcr:
+    name: Publish Ultra-Light Image to GHCR
+    needs: [build-binaries]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

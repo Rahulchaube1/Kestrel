@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kestrel — Agentic Post-Training Runtime</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel: #0e1420;
+    --panel-border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --amber: #ff8c24;
+    --cyan: #38bdf8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top right, #111c33 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    padding: 24px;
+  }
+  .container { max-width: 1280px; margin: 0 auto; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 20px; border-bottom: 1px solid var(--panel-border); margin-bottom: 24px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand svg { width: 44px; height: 44px; border-radius: 10px; box-shadow: 0 0 24px rgba(255,140,36,0.22); }
+  .brand h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.4px; }
+  .brand p { font-size: 12px; color: var(--muted); }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(34,197,94,0.12); color: var(--green);
+    border: 1px solid rgba(34,197,94,0.35); border-radius: 999px;
+    padding: 6px 14px; font-size: 12px; font-weight: 600;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 14px; padding: 18px;
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.9px; color: var(--muted); margin-bottom: 8px; }
+  .kpi-val { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .two-col { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-bottom: 18px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.9px; color: var(--cyan); margin-bottom: 14px; }
+  .stage-row { margin-bottom: 12px; }
+  .stage-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+  .bar-bg { background: #162033; height: 10px; border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+  .rec-box {
+    margin-top: 16px; padding: 14px; border-radius: 10px;
+    background: rgba(255,140,36,0.08); border: 1px solid rgba(255,140,36,0.3);
+  }
+  .rec-title { font-size: 13px; font-weight: 700; color: var(--amber); margin-bottom: 6px; }
+  .rec-list { padding-left: 18px; font-size: 12px; color: var(--text); line-height: 1.55; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #172133; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-ok { background: rgba(34,197,94,0.16); color: #4ade80; }
+  .pill-warn { background: rgba(255,140,36,0.18); color: #fb923c; }
+  .pill-bad { background: rgba(239,68,68,0.18); color: #f87171; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="a" x1="28" y1="48" x2="128" y2="188" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFB347"/><stop offset="100%" stop-color="#E54D0E"/>
+          </linearGradient>
+          <linearGradient id="c" x1="228" y1="48" x2="128" y2="188" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#E0FCFF"/><stop offset="100%" stop-color="#1EA7DC"/>
+          </linearGradient>
+        </defs>
+        <rect width="256" height="256" rx="44" fill="#0B0F17"/>
+        <path d="M32 54 L118 106 L124 134 L124 176 L58 164 L104 148 L72 114 L96 118 L54 88 L88 94 Z" fill="url(#a)"/>
+        <path d="M224 54 L138 106 L132 134 L132 172 L182 124 L158 122 L202 88 L168 94 Z" fill="url(#c)"/>
+        <path d="M132 156 L154 146 L174 168 C180 176 180 189 174 198 C171 191 164 187 154 184 L132 174 Z" fill="url(#a)"/>
+      </svg>
+      <div>
+        <h1>KESTREL RUNTIME</h1>
+        <p>CoW Snapshot-Fork Engine · Zero-Collapse Shield · Zero-GIL Session Router</p>
+      </div>
+    </div>
+    <div class="badge"><span class="dot"></span><span id="statusText">Connecting...</span></div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="card">
+      <div class="kpi-label">CoW Sandbox Fork Latency</div>
+      <div class="kpi-val" id="kpiForkMs">-- ms</div>
+      <div class="kpi-sub" id="kpiBackend">Backend: --</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Total Forks / Tree Branches</div>
+      <div class="kpi-val" id="kpiForks">0 / 0</div>
+      <div class="kpi-sub" id="kpiActive">Active sandboxes: 0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Radix KV Prefix Hit Rate</div>
+      <div class="kpi-val" id="kpiPrefix">--%</div>
+      <div class="kpi-sub" id="kpiKvSaved">KV tokens saved: 0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">GPU Compute Efficiency</div>
+      <div class="kpi-val" id="kpiGpuEff">--%</div>
+      <div class="kpi-sub" id="kpiStragglers">Stragglers cut: 0 · Failovers: 0</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <h2>5-Stage Live Bottleneck Profiler</h2>
+      <div id="stagesContainer"></div>
+      <div class="rec-box">
+        <div class="rec-title" id="recTitle">Auto-Tuner: Waiting for telemetry...</div>
+        <ul class="rec-list" id="recActions"></ul>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Elastic Inference Worker Pool</h2>
+      <table>
+        <thead><tr><th>Worker</th><th>Engine</th><th>Status</th><th>Load</th><th>KV Hits</th></tr></thead>
+        <tbody id="workersBody"><tr><td colspan="5" style="color:var(--muted)">No workers registered yet</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Zero-Collapse Guardian Telemetry</h2>
+    <table>
+      <thead><tr><th>Step</th><th>Status</th><th>Train-Rollout KL</th><th>Entropy</th><th>Reward (Mean ± Std)</th><th>Canary</th><th>Action</th></tr></thead>
+      <tbody id="guardianBody"><tr><td colspan="7" style="color:var(--muted)">No RL steps reported yet</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const colors = {
+  trainer: '#22c55e',
+  weight_sync: '#a855f7',
+  prefill_decode: '#38bdf8',
+  cpu_router: '#f59e0b',
+  sandbox_env: '#ef4444'
+};
+
+async function refresh() {
+  try {
+    const res = await fetch('/v1/telemetry');
+    const d = await res.json();
+    document.getElementById('statusText').textContent = `v${d.version} · LIVE · up ${d.uptime_secs}s`;
+    document.getElementById('kpiForkMs').textContent = `${d.mean_fork_ms.toFixed(2)} ms`;
+    document.getElementById('kpiBackend').textContent = `Backend: ${d.sandbox_backend}`;
+    document.getElementById('kpiForks').textContent = `${d.total_forks} / ${d.total_tree_branches}`;
+    document.getElementById('kpiActive').textContent = `Active: ${d.active_sandboxes} · Snapshots: ${d.snapshots_count}`;
+    document.getElementById('kpiPrefix').textContent = `${(d.router.prefix_hit_rate * 100).toFixed(1)}%`;
+    document.getElementById('kpiKvSaved').textContent = `KV saved: ${d.router.estimated_kv_tokens_saved.toLocaleString()} tok · Router: ${d.router.mean_router_overhead_us.toFixed(0)}µs`;
+    document.getElementById('kpiGpuEff').textContent = `${d.profiler.gpu_utilization_efficiency_pct.toFixed(1)}%`;
+    document.getElementById('kpiStragglers').textContent = `Stragglers cut: ${d.router.stragglers_cut} · Spot failovers: ${d.router.spot_failovers}`;
+
+    // Stages
+    const sc = document.getElementById('stagesContainer');
+    sc.innerHTML = d.profiler.stages.map(s => `
+      <div class="stage-row">
+        <div class="stage-head">
+          <span>${s.display_name}</span>
+          <span class="mono">${s.share_pct.toFixed(1)}% · p50 ${s.p50_ms.toFixed(1)}ms · p99 ${s.p99_ms.toFixed(1)}ms</span>
+        </div>
+        <div class="bar-bg">
+          <div class="bar-fill" style="width:${Math.min(100, s.share_pct)}%; background:${colors[s.stage] || '#38bdf8'}"></div>
+        </div>
+      </div>
+    `).join('');
+
+    const rec = d.profiler.recommendation;
+    document.getElementById('recTitle').textContent = `Auto-Tuner [${rec.severity.toUpperCase()}]: ${rec.summary}`;
+    document.getElementById('recActions').innerHTML = rec.actions.map(a => `<li>${a}</li>`).join('');
+
+    // Workers
+    const wb = document.getElementById('workersBody');
+    if (d.workers.length === 0) {
+      wb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No workers registered yet</td></tr>';
+    } else {
+      wb.innerHTML = d.workers.map(w => {
+        const cls = w.status === 'healthy' ? 'pill-ok' : (w.status === 'draining' ? 'pill-warn' : 'pill-bad');
+        return `<tr>
+          <td class="mono">${w.worker_id}${w.spot_instance ? ' ⚡spot' : ''}</td>
+          <td>${w.engine}</td>
+          <td><span class="pill ${cls}">${w.status}</span></td>
+          <td class="mono">${w.active_requests}/${w.max_concurrent}</td>
+          <td class="mono">${w.prefix_hits}/${w.total_routed}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    // Guardian history
+    const gb = document.getElementById('guardianBody');
+    if (d.guardian_history.length === 0) {
+      gb.innerHTML = '<tr><td colspan="7" style="color:var(--muted)">No RL steps reported yet</td></tr>';
+    } else {
+      gb.innerHTML = d.guardian_history.slice(-12).reverse().map(g => {
+        const cls = g.status === 'HEALTHY' ? 'pill-ok' : (g.status === 'ROLLBACK_REQUIRED' ? 'pill-bad' : 'pill-warn');
+        return `<tr>
+          <td class="mono">${g.step}</td>
+          <td><span class="pill ${cls}">${g.status}</span></td>
+          <td class="mono">${g.kl_train_rollout.toFixed(5)}</td>
+          <td class="mono">${g.entropy.toFixed(3)}</td>
+          <td class="mono">${g.reward_mean.toFixed(3)} ± ${g.reward_std.toFixed(3)}</td>
+          <td class="mono">${g.canary_score !== null ? (g.canary_score * 100).toFixed(1) + '%' : '--'}</td>
+          <td>${g.action_taken || '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'Disconnected';
+  }
+}
+refresh();
+setInterval(refresh, 750);
+</script>
+</body>
+</html>

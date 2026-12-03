@@ -1,0 +1,53 @@
+name: Kestrel CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust Core (Test, Clippy & Release Size)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust unit tests
+        run: cargo test --workspace
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build single release binary
+        run: cargo build --release --bin kestrel
+      - name: Verify release binary < 15 MB
+        run: |
+          SIZE=$(stat -c%s target/release/kestrel)
+          echo "kestrel binary size: $((SIZE / 1024 / 1024)) MB ($SIZE bytes)"
+          test "$SIZE" -lt 15728640
+
+  python-e2e:
+    name: Python SDK + Kernel Sandbox E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build kestrel binary
+        run: cargo build --release --bin kestrel
+      - name: Install Python SDK
+        run: pip install -e ".[dev]"
+      - name: Lint Python with Ruff
+        run: ruff check python tests benchmarks examples
+      - name: Run full E2E test suite
+        run: pytest -v
+      - name: Run Pre-Flight CLI smoke test
+        run: kestrel-rl preflight --precision fp8_e4m3
