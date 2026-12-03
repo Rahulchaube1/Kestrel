@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Ultra-light Kestrel Runtime Container (~25 MB final image vs 15 GB RL stacks)
 
-FROM rust:1.83-bookworm AS builder
+FROM rust:1-bookworm AS builder
 WORKDIR /src
 COPY Cargo.toml ./
 COPY crates ./crates
