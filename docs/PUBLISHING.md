@@ -76,5 +76,5 @@ Once `v0.1.0` is live, share real reproducible benchmarks (developers star repos
   > **Title:** `Show HN: Kestrel – A 5.1 MB Rust runtime for Agentic RL (0.15ms OverlayFS CoW forks, TBDL shield)`
   > Link directly to `https://github.com/Rahulchaube1/Kestrel` with a concise top comment summarizing the Linux `CLONE_NEWUSER` + tmpfs-backed OverlayFS + Seccomp-BPF architecture and exact 3,560× benchmark reproduction command.
 - **Reddit:** `r/LocalLLaMA`, `r/MachineLearning` (`[P]` tag), and `r/rust` (highlight the single-threaded `poll(2)` OverlayFS namespace worker + raw seccomp-BPF bytecode filter).
-- **X / Twitter & LinkedIn:** Attach `assets/benchmark-chart.svg` (or PNG export) + a 20-second terminal recording of `kestrel-rl preflight` & `kestrel-rl bench`.
+- **X / Twitter & LinkedIn:** Attach `assets/kestrel-benchmarks-dark.png` (or `assets/kestrel-benchmarks-light.png`) + a 20-second terminal recording of `kestrel-rl preflight` & `kestrel-rl bench`.
 - **Awesome Lists & Directories:** Submit PRs to `awesome-llm-post-training`, `awesome-rust`, `awesome-ai-agents`, and post in TRL / vLLM / SGLang / Unsloth community Discord channels.

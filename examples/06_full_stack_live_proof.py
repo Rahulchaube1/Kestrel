@@ -336,7 +336,7 @@ async def main() -> None:
 
             # ── PROOF 6: Live Telemetry & Mission Control Dashboard ───────────────────
             dash = httpx.get(f"{sync_client.base_url}/")
-            assert dash.status_code == 200 and "KESTREL RUNTIME" in dash.text
+            assert dash.status_code == 200 and "Kestrel Mission Control" in dash.text
             tel = sync_client.telemetry()
 
             summary = Table(title="Live Rust Daemon `/v1/telemetry` Verification", border_style="green")

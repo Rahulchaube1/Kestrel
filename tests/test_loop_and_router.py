@@ -24,7 +24,7 @@ def test_rust_router_radix_affinity_spot_failover_stragglers_and_profiler() -> N
         # 1. Verify live embedded dashboard serves HTML cleanly
         html_resp = httpx.get(f"{client.base_url}/")
         assert html_resp.status_code == 200
-        assert "KESTREL RUNTIME" in html_resp.text
+        assert "Kestrel Mission Control" in html_resp.text
 
         # 2. Register 2 spot inference workers
         client.register_worker("sglang-0", "http://10.0.0.10:30000", engine="sglang", spot_instance=True)
