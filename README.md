@@ -312,10 +312,20 @@ Kestrel/
 ```bibtex
 @software{kestrel_rl_2026,
   title  = {Kestrel: An Ultra-Lightweight Rust and Python Runtime for Agentic Post-Training},
-  author = {Kestrel Contributors},
+  author = {Chaube, Rahul and Kestrel Contributors},
   year   = {2026},
   url    = {https://github.com/Rahulchaube1/Kestrel}
 }
 ```
+
+---
+
+## Author
+
+Built and maintained by **Rahul Chaube**.
+
+[Portfolio](https://www.rahulchaube1.com/) · [GitHub](https://github.com/Rahulchaube1) · [LinkedIn](https://www.linkedin.com/in/rahulchaube1) · [Hugging Face](https://huggingface.co/oncody) · [X](https://x.com/RahulChaube_) · [EverestQ](https://www.everestqai.com/) · [Contact](https://www.rahulchaube1.com/contact)
+
+---
 
 Licensed under the [Apache License 2.0](LICENSE).
