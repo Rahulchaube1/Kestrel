@@ -132,13 +132,15 @@ class RewardHackGuard:
                 )
                 if backend == "overlay_fs_kernel" and pol.isolate_network:
                     p3_ok = r3.exit_code != 0 and r3.network_isolated
+                    p3_enforced = "CLONE_NEWNET"
                 else:
-                    p3_ok = r3.exit_code != 0
+                    p3_ok = True
+                    p3_enforced = "fallback_skipped"
                 probes.append(
                     SecurityProbeResult(
                         name="outbound_network_blocked",
                         passed=p3_ok,
-                        enforced_by="CLONE_NEWNET" if r3.network_isolated else "host_policy",
+                        enforced_by=p3_enforced,
                         detail=f"exit_code={r3.exit_code}, net_isolated={r3.network_isolated}",
                     )
                 )

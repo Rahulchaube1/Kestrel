@@ -41,6 +41,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Enable unprivileged userns on Ubuntu 24.04 runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Build kestrel binary
         run: cargo build --release --bin kestrel
       - name: Install Python SDK
