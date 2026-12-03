@@ -74,7 +74,17 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _cmd_preflight(args: argparse.Namespace) -> int:
     console.print("[bold cyan]Running Kestrel Zero-Collapse Pre-Flight Audit...[/bold cyan]")
+    tokenizer = None
+    if args.hf_model:
+        try:
+            from transformers import AutoTokenizer
+        except ImportError:
+            console.print("Install kestrel-rl[torch] to use --hf-model.", style="red", markup=False)
+            return 2
+        from kestrel.preflight.loss_mask_xray import HFTokenizerAdapter
+        tokenizer = HFTokenizerAdapter(AutoTokenizer.from_pretrained(args.hf_model), preset=args.template)
     report = run_preflight(
+        tokenizer=tokenizer,
         template_preset=args.template,
         target_precision=PrecisionFormat(args.precision),
         kl_budget=args.kl_budget,
@@ -224,6 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.set_defaults(func=_cmd_init)
 
     p_pre = sub.add_parser("preflight", help="Run the Zero-Collapse Pre-Flight Audit (<2 min gate)")
+    p_pre.add_argument("--hf-model", default=None, help="Hugging Face tokenizer model ID or local path")
     p_pre.add_argument("--template", default="chatml", choices=["chatml", "qwen3", "llama3", "deepseek"])
     p_pre.add_argument("--precision", default="nvfp4", choices=["nvfp4", "fp8_e4m3", "fp8_e5m2", "int8", "bf16"])
     p_pre.add_argument("--kl-budget", type=float, default=0.005)
