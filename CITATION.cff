@@ -1,0 +1,44 @@
+cff-version: 1.2.0
+title: "Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training"
+message: "If you use Kestrel or reference this paper in your research, please cite it using these metadata."
+type: software
+authors:
+  - family-names: "Chaube"
+    given-names: "Rahul"
+    email: "rc3649@srmist.edu.in"
+    affiliation: "SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
+repository-code: "https://github.com/Rahulchaube1/Kestrel"
+url: "https://rahulchaube1.github.io/Kestrel/"
+abstract: >-
+  Kestrel is an open-source, trainer-agnostic Rust and Python execution,
+  sandboxing, and safety runtime for agentic reinforcement learning and
+  post-training (GRPO/RLVR). Packaged as a single 5.1 MB Rust binary paired
+  with a lightweight Python SDK, Kestrel provides unprivileged Linux Kernel
+  OverlayFS Copy-on-Write snapshot-fork sandboxes (<0.2 ms/fork), mid-turn
+  stacked FS+KV Tree-GRPO branching, kernel-enforced MS_RDONLY hidden test
+  harnesses with Seccomp-BPF filtering, a Zero-Collapse Pre-Flight & Live
+  Safety Shield (Loss-Mask X-Ray, BF16/FP8/NVFP4 Per-Layer Mismatch Compiler,
+  Schulman k3 KL & Brownfield Canary auto-rollback), and a 7.4 us Zero-GIL
+  Radix Prefix-Tree session router with elastic spot-node failover.
+keywords:
+  - agentic reinforcement learning
+  - GRPO
+  - post-training
+  - copy-on-write sandboxing
+  - Linux OverlayFS
+  - Seccomp-BPF
+  - training-inference mismatch
+  - Rust
+license: Apache-2.0
+version: "0.1.0"
+date-released: "2026-12-03"
+preferred-citation:
+  type: article
+  title: "Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training"
+  authors:
+    - family-names: "Chaube"
+      given-names: "Rahul"
+      email: "rc3649@srmist.edu.in"
+      affiliation: "SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
+  year: 2026
+  url: "https://github.com/Rahulchaube1/Kestrel/blob/main/paper/Kestrel_IEEE_Paper.pdf"

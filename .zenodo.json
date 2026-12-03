@@ -1,0 +1,37 @@
+{
+  "title": "Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training",
+  "upload_type": "software",
+  "description": "Kestrel is an open-source, trainer-agnostic Rust (5.1 MB single binary) and Python execution, sandboxing, and safety runtime for agentic reinforcement learning (GRPO/RLVR). Includes Linux Kernel OverlayFS Copy-on-Write snapshot-fork sandboxes (~0.12-0.21 ms/fork), mid-trajectory Tree-GRPO branching, kernel-enforced MS_RDONLY hidden test isolation and Seccomp-BPF filtering, Zero-Collapse Pre-Flight & Live Safety Shield (Loss-Mask X-Ray, BF16/FP8/NVFP4 Per-Layer Mismatch Compiler, Schulman k3 KL + Brownfield Canary rollback), Zero-GIL Radix Prefix-Tree session router, IEEE research paper (PDF/LaTeX/DOCX), and reproducible Google Colab study.",
+  "creators": [
+    {
+      "name": "Chaube, Rahul",
+      "affiliation": "B.Tech, SRM Institute of Science and Technology, Chennai, Tamil Nadu, India"
+    }
+  ],
+  "keywords": [
+    "Agentic Reinforcement Learning",
+    "Group Relative Policy Optimization (GRPO)",
+    "Copy-on-Write Sandboxing",
+    "Linux OverlayFS",
+    "Seccomp-BPF",
+    "Training-Inference Mismatch",
+    "Post-Training Systems",
+    "Rust",
+    "Large Language Models"
+  ],
+  "license": "Apache-2.0",
+  "access_right": "open",
+  "language": "eng",
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/Rahulchaube1/Kestrel",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://rahulchaube1.github.io/Kestrel/Kestrel_IEEE_Paper.pdf",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    }
+  ]
+}
