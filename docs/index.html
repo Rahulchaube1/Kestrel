@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kestrel — Ultra-light Rust &amp; Python Runtime for Agentic Post-Training</title>
+<meta name="description" content="0.15ms Linux Kernel OverlayFS CoW sandboxes (3,560x faster), Zero-Collapse TBDL &amp; KL Safety Shield, and 7.4us Zero-GIL Radix KV Router in a single 5.1 MB Rust binary." />
+<meta property="og:title" content="Kestrel — Agentic Post-Training Runtime" />
+<meta property="og:description" content="Sub-millisecond CoW sandboxes, zero-collapse RL safety, and zero-GIL Radix routing in one 5.1 MB Rust binary." />
+<meta property="og:image" content="https://rahulchaube1.github.io/Kestrel/og.png" />
+<meta property="og:url" content="https://rahulchaube1.github.io/Kestrel/" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" type="image/png" href="logo.png" />
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #09090b;
+    --surface-2: #111114;
+    --border: #232327;
+    --text: #fafafa;
+    --muted: #a1a1aa;
+    --subtle: #71717a;
+    --accent: #ffffff;
+    --accent-inv: #000000;
+    --ok: #22c55e;
+    --bad: #ef4444;
+    --warn: #eab308;
+  }
+  [data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #fafafa;
+    --surface-2: #f4f4f5;
+    --border: #e4e4e7;
+    --text: #09090b;
+    --muted: #52525b;
+    --subtle: #71717a;
+    --accent: #09090b;
+    --accent-inv: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.6; -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    height: 64px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: -0.02em; }
+  .brand img { width: 28px; height: 28px; border-radius: 6px; }
+  .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13.5px; color: var(--muted); }
+  .nav-links a:hover { color: var(--text); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+    padding: 8px 15px; border-radius: 8px; font-size: 13.5px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn-primary { background: var(--accent); color: var(--accent-inv); border-color: var(--accent); font-weight: 600; }
+  .btn-primary:hover { opacity: 0.88; }
+
+  .hero { padding: 84px 0 64px; border-bottom: 1px solid var(--border); }
+  .eyebrow {
+    display: inline-block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 12px; margin-bottom: 24px;
+  }
+  .hero h1 {
+    font-size: clamp(40px, 6vw, 66px); font-weight: 700; letter-spacing: -0.04em;
+    line-height: 1.06; max-width: 880px; margin-bottom: 22px;
+  }
+  .hero p.lead {
+    font-size: 19px; color: var(--muted); max-width: 720px; margin-bottom: 34px; line-height: 1.55;
+  }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
+
+  .install-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    max-width: 720px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .install-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab {
+    font-size: 12px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+  }
+  .tab.active { background: var(--surface-2); border-color: var(--border); color: var(--text); font-weight: 600; }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+  }
+  @media (max-width: 820px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { padding: 34px 24px; border-right: 1px solid var(--border); }
+  .stat:last-child { border-right: none; }
+  .stat-val { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 6px; }
+  .stat-lbl { font-size: 13px; color: var(--muted); }
+
+  section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+  .sec-kicker { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--subtle); margin-bottom: 10px; font-weight: 600; }
+  h2 { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 12px; }
+  .sec-sub { font-size: 16px; color: var(--muted); max-width: 680px; margin-bottom: 34px; }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 860px) { .grid-3 { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+  .card h3 { font-size: 17px; font-weight: 600; margin-bottom: 10px; letter-spacing: -0.01em; }
+  .card p { font-size: 14px; color: var(--muted); }
+
+  /* Interactive X-Ray & Mismatch Playground */
+  .play-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .play-grid { grid-template-columns: 1fr; } }
+  .xray-tokens { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .tok {
+    font-size: 12px; padding: 4px 8px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--muted);
+  }
+  .tok.loss { color: var(--text); border-color: var(--text); font-weight: 600; }
+  .tok.leak { color: #fecaca; border-color: var(--bad); background: rgba(239,68,68,0.16); font-weight: 600; }
+  .status-pill {
+    display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid var(--border);
+  }
+  .status-pass { color: #4ade80; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
+  .status-fail { color: #f87171; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
+
+  .layer-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px;
+  }
+  .layer-row:last-child { border-bottom: none; }
+  .fmt-tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; border: 1px solid var(--border); }
+  .fmt-bf16 { background: var(--accent); color: var(--accent-inv); font-weight: 700; }
+
+  pre {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px; overflow-x: auto; font-size: 13px; line-height: 1.6; color: var(--text);
+  }
+  .bench-img { width: 100%; border-radius: 12px; border: 1px solid var(--border); display: block; }
+  footer { padding: 48px 0; font-size: 13.5px; color: var(--muted); }
+  .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 16px; }
+  .footer-links a:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap nav-inner">
+    <a href="#" class="brand">
+      <img src="logo.png" alt="Kestrel logo" />
+      <span>Kestrel</span>
+    </a>
+    <div class="nav-links">
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#playground">Interactive Shield</a>
+      <a href="#integrations">Integrations</a>
+      <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb" target="_blank">Colab</a>
+      <button class="btn" id="themeBtn" onclick="toggleTheme()">Light</button>
+      <a class="btn btn-primary" href="https://github.com/Rahulchaube1/Kestrel" target="_blank">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow mono">v0.1.0 · Apache-2.0 · Rust + Python</div>
+    <h1>The runtime layer for agentic post-training.</h1>
+    <p class="lead">
+      Kestrel plugs into Halo, TRL, Unsloth, vLLM, and SGLang with a 5.1 MB Rust binary — delivering
+      0.15 ms Linux Kernel OverlayFS CoW forks, automated TBDL &amp; quantization mismatch protection,
+      and 7.4 µs Radix KV routing.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="https://github.com/Rahulchaube1/Kestrel" target="_blank">Star on GitHub</a>
+      <a class="btn" href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb" target="_blank">Open in Colab (60s)</a>
+      <a class="btn" href="https://github.com/Rahulchaube1/Kestrel/releases" target="_blank">Download Binary &amp; .vsix</a>
+    </div>
+
+    <div>
+      <div class="install-tabs">
+        <button class="tab active mono" onclick="setInstall('curl', this)">curl (5.1 MB)</button>
+        <button class="tab mono" onclick="setInstall('pip', this)">Python SDK</button>
+        <button class="tab mono" onclick="setInstall('vscode', this)">VS Code / Open VSX</button>
+        <button class="tab mono" onclick="setInstall('docker', this)">Docker (GHCR)</button>
+      </div>
+      <div class="install-box">
+        <code id="installCmd" class="mono" style="font-size:13px; overflow-x:auto;">curl -fsSL https://raw.githubusercontent.com/Rahulchaube1/Kestrel/main/install.sh | sh</code>
+        <button class="btn mono" style="padding:5px 10px; font-size:12px;" onclick="copyInstall()">Copy</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-val mono">0.15 ms</div>
+      <div class="stat-lbl">OverlayFS CoW fork (3,560× vs copy)</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val mono">10/10</div>
+      <div class="stat-lbl">TBDL, KL &amp; exploit bugs caught in 1.5s</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val mono">7.4 µs</div>
+      <div class="stat-lbl">Radix router · 99.8% KV prefix hit</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val mono">5.1 MB</div>
+      <div class="stat-lbl">Single Rust binary · Zero Ray bloat</div>
+    </div>
+  </div>
+</div>
+
+<section id="benchmarks">
+  <div class="wrap">
+    <div class="sec-kicker mono">Verified Measurements</div>
+    <h2>O(1) environment resets, independent of repo size.</h2>
+    <p class="sec-sub">Reproducible locally in under 15 seconds with <code class="mono">make bench</code> on Linux 6.18 using unprivileged user namespaces, OverlayFS, and Seccomp-BPF.</p>
+    <img id="benchImg" class="bench-img" src="benchmarks-dark.png" alt="Kestrel Live Benchmarks" />
+  </div>
+</section>
+
+<section id="playground">
+  <div class="wrap">
+    <div class="sec-kicker mono">Interactive Preview</div>
+    <h2>Zero-Collapse Safety Shield in action.</h2>
+    <p class="sec-sub">Explore how Kestrel catches silent multi-turn loss-mask leakage (TBDL) and compiles per-layer mixed precision under a strict KL budget before Step 1.</p>
+
+    <div class="play-grid">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <h3>1. Loss-Mask X-Ray (TBDL)</h3>
+          <span id="xrayBadge" class="status-pill status-fail mono">BLOCKED · 83.0% TOOL LEAK</span>
+        </div>
+        <p style="margin-bottom:14px;">Toggle between a typical buggy agent collator and Kestrel's audited assistant-only mask:</p>
+        <div style="display:flex; gap:8px;">
+          <button class="btn mono" style="font-size:12px;" onclick="renderXray(true)">Buggy Collator (Tool Leak)</button>
+          <button class="btn mono" style="font-size:12px;" onclick="renderXray(false)">Kestrel Clean Mask</button>
+        </div>
+        <div id="xrayTokens" class="xray-tokens mono"></div>
+        <div id="xrayFoot" class="mono" style="margin-top:16px; font-size:12px; color:var(--muted);"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3>2. Per-Layer KL Mismatch Compiler</h3>
+          <span id="klBadge" class="status-pill status-pass mono">KL 0.0049 ≤ 0.005</span>
+        </div>
+        <p style="margin-bottom:12px;">Slide target KL budget to watch Kestrel promote only outlier layers (Layer-0 KV, SwiGLU MLP, lm_head):</p>
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+          <span class="mono" style="font-size:12px; color:var(--muted);">KL Budget:</span>
+          <input id="klSlider" type="range" min="0.002" max="0.025" step="0.001" value="0.005" oninput="renderKL()" style="flex:1;" />
+          <span id="klBudgetVal" class="mono" style="font-size:13px; font-weight:600;">0.005</span>
+        </div>
+        <div id="klLayers"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="integrations">
+  <div class="wrap">
+    <div class="sec-kicker mono">10-Line Drop-In SDK</div>
+    <h2>Multiplies your existing trainer and inference engine.</h2>
+    <p class="sec-sub">Keep Halo, TRL, Unsloth, FSDP2, vLLM, or SGLang. Add Kestrel for sub-millisecond CoW sandboxes, tree forking, and collapse protection.</p>
+
+    <div class="install-tabs" style="margin-bottom:12px;">
+      <button class="tab active mono" onclick="setCode('cow', this)">CoW + Tree-GRPO</button>
+      <button class="tab mono" onclick="setCode('trl', this)">HuggingFace TRL</button>
+      <button class="tab mono" onclick="setCode('halo', this)">Halo / FSDP2</button>
+      <button class="tab mono" onclick="setCode('unsloth', this)">Unsloth</button>
+    </div>
+    <pre><code id="codeSample" class="mono"></code></pre>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap footer-row">
+    <div>
+      <strong>Kestrel</strong> · Built by <strong>Rahul Chaube</strong> · Apache-2.0
+    </div>
+    <div class="footer-links">
+      <a href="https://www.rahulchaube1.com/" target="_blank">Portfolio</a>
+      <a href="https://github.com/Rahulchaube1" target="_blank">GitHub</a>
+      <a href="https://www.linkedin.com/in/rahulchaube1" target="_blank">LinkedIn</a>
+      <a href="https://huggingface.co/oncody" target="_blank">Hugging Face</a>
+      <a href="https://x.com/RahulChaube_" target="_blank">X</a>
+      <a href="https://www.everestqai.com/" target="_blank">EverestQ</a>
+      <a href="https://www.rahulchaube1.com/contact" target="_blank">Contact</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const installs = {
+  curl: "curl -fsSL https://raw.githubusercontent.com/Rahulchaube1/Kestrel/main/install.sh | sh",
+  pip: "git clone https://github.com/Rahulchaube1/Kestrel && cd Kestrel && cargo build --release --bin kestrel && pip install -e .",
+  vscode: "code --install-extension kestrel-rl.vsix   # Download from GitHub Releases",
+  docker: "docker run --rm -p 7890:7890 ghcr.io/rahulchaube1/kestrel:latest"
+};
+let curInstall = installs.curl;
+function setInstall(key, el) {
+  curInstall = installs[key];
+  document.getElementById("installCmd").textContent = curInstall;
+  el.parentElement.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+  el.classList.add("active");
+}
+function copyInstall() {
+  navigator.clipboard.writeText(curInstall);
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  html.setAttribute("data-theme", next);
+  document.getElementById("themeBtn").textContent = next === "dark" ? "Light" : "Dark";
+  document.getElementById("benchImg").src = next === "dark" ? "benchmarks-dark.png" : "benchmarks-light.png";
+}
+
+const sampleSeq = [
+  { t: "<|im_start|>system", role: "sys" },
+  { t: "You are an autonomous SWE agent.", role: "sys" },
+  { t: "<|im_start|>user", role: "usr" },
+  { t: "Fix parser.py empty line crash.", role: "usr" },
+  { t: "<|im_start|>assistant", role: "hdr" },
+  { t: "{\"tool\":\"bash\",\"cmd\":\"pytest\"}", role: "asst" },
+  { t: "<|im_end|>", role: "eos" },
+  { t: "<|im_start|>tool", role: "tool_hdr" },
+  { t: "FAILED test_parser.py: IndexError at line 42", role: "tool" },
+  { t: "<|im_start|>assistant", role: "hdr" },
+  { t: "{\"tool\":\"edit_file\",\"path\":\"parser.py\"}", role: "asst" },
+  { t: "<|im_end|>", role: "eos" }
+];
+function renderXray(buggy) {
+  const el = document.getElementById("xrayTokens");
+  el.innerHTML = sampleSeq.map(item => {
+    let cls = "tok";
+    if (item.role === "asst" || item.role === "eos") cls = "tok loss";
+    if (buggy && item.role === "tool") cls = "tok leak";
+    return `<span class="${cls}">${item.t.replace(/</g,"&lt;")}</span>`;
+  }).join("");
+  const badge = document.getElementById("xrayBadge");
+  const foot = document.getElementById("xrayFoot");
+  if (buggy) {
+    badge.className = "status-pill status-fail mono";
+    badge.textContent = "BLOCKED · TOOL LEAK";
+    foot.textContent = "CRITICAL TOOL_OUTPUT_LEAKAGE: tool observation tokens receive gradients — causes silent TBDL.";
+  } else {
+    badge.className = "status-pill status-pass mono";
+    badge.textContent = "PASSED · 0.00% LEAK";
+    foot.textContent = "0.00% system/user/tool leakage · 100.0% assistant & turn EOS loss coverage · 0 BPE boundary drift.";
+  }
+}
+
+const klModel = [
+  { name: "model.layers.0.self_attn.kv_cache", kurt: "152.8", fp8: 0.00430, bf16: 0.0 },
+  { name: "lm_head", kurt: "188.7", fp8: 0.00626, bf16: 0.0 },
+  { name: "model.layers.4.mlp", kurt: "229.4", fp8: 0.00173, bf16: 0.0 },
+  { name: "model.layers.1..7 (14 blocks)", kurt: "0.0", fp8: 0.00935, bf16: 0.0 }
+];
+function renderKL() {
+  const budget = parseFloat(document.getElementById("klSlider").value);
+  document.getElementById("klBudgetVal").textContent = budget.toFixed(3);
+  let remaining = klModel.reduce((a, x) => a + x.fp8, 0);
+  const promoted = new Set();
+  for (const l of [klModel[1], klModel[0], klModel[2], klModel[3]]) {
+    if (remaining > budget) {
+      promoted.add(l.name);
+      remaining = Math.max(0, remaining - l.fp8);
+    }
+  }
+  const speedup = promoted.has(klModel[3].name) ? "1.00×" : (promoted.size >= 3 ? "1.72×" : (promoted.size === 2 ? "1.81×" : "1.90×"));
+  document.getElementById("klBadge").textContent = `KL ${remaining.toFixed(4)} ≤ ${budget.toFixed(3)} · ${speedup} vs BF16`;
+  document.getElementById("klLayers").innerHTML = klModel.map(l => {
+    const isBf16 = promoted.has(l.name);
+    return `<div class="layer-row mono">
+      <span>${l.name} <span style="color:var(--subtle)">(kurt=${l.kurt})</span></span>
+      <span class="fmt-tag ${isBf16 ? 'fmt-bf16' : ''}">${isBf16 ? 'BF16 (promoted)' : 'FP8_E4M3'}</span>
+    </div>`;
+  }).join("");
+}
+
+const snippets = {
+  cow: `from kestrel import SandboxEngine, compute_grpo_advantages
+
+with SandboxEngine() as engine:
+    snap = engine.prepare_snapshot("./task_repo", hidden_tests_dir="./hidden_tests")
+
+    # Fork G=16 isolated CoW sandboxes in ~2 ms (~0.15 ms/fork)
+    with engine.fork_group(snap, count=16, kv_prefix_id="kv/swe_42") as group:
+        group[0].write_file("parser.py", "# turn-1 exploration\\n")
+        with group[0].branch(count=4, turn_index=2) as branches:
+            rewards = [1.0 if sb.evaluate_hidden("pytest .kestrel_tests").ok else 0.0 for sb in branches]
+            advantages = compute_grpo_advantages(rewards)`,
+  trl: `from kestrel import SandboxEngine
+from kestrel.integrations import KestrelTRLCallback, make_kestrel_reward_fn
+
+engine = SandboxEngine()
+snap = engine.prepare_snapshot("./repo", hidden_tests_dir="./hidden_tests")
+reward_fn = make_kestrel_reward_fn(engine, snap, target_file="solution.py")
+callback = KestrelTRLCallback(client=engine.client)
+
+# trainer = GRPOTrainer(model=model, reward_funcs=[reward_fn], callbacks=[callback])`,
+  halo: `from kestrel.integrations import KestrelHaloRuntime, build_sglang_launch_args
+from kestrel.preflight import PrecisionFormat
+
+with KestrelHaloRuntime() as kestrel:
+    pre = kestrel.preflight_or_raise(template_preset="qwen3", target_precision=PrecisionFormat.FP8_E4M3)
+    sglang_cmd = build_sglang_launch_args(pre.mismatch_plan, "Qwen/Qwen3-8B")
+
+    with kestrel.stage("trainer", step=step):
+        loss.backward(); optimizer.step()
+
+    kestrel.guard_step(step=step, rewards=rewards, entropy=entropy, optimizer=optimizer)`,
+  unsloth: `from kestrel.integrations import KestrelUnslothHook
+
+with KestrelUnslothHook(max_kl_rollback=0.05) as hook:
+    assert hook.audit_chat_template(preset="llama3").passed
+    snap = hook.sandbox.prepare_snapshot("./repo", hidden_tests_dir="./hidden_tests")
+    reward_fn = hook.reward_fn(snap)`
+};
+function setCode(k, el) {
+  document.getElementById("codeSample").textContent = snippets[k];
+  el.parentElement.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+  el.classList.add("active");
+}
+
+renderXray(true);
+renderKL();
+document.getElementById("codeSample").textContent = snippets.cow;
+</script>
+</body>
+</html>

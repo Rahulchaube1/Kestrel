@@ -9,18 +9,20 @@
 <p align="center">
   <a href="https://github.com/Rahulchaube1/Kestrel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rahulchaube1/Kestrel/ci.yml?branch=main&style=flat-square&label=CI&color=111111&labelColor=262626" alt="CI" /></a>
   <a href="https://github.com/Rahulchaube1/Kestrel/releases"><img src="https://img.shields.io/github/v/release/Rahulchaube1/Kestrel?style=flat-square&label=Release&color=111111&labelColor=262626" alt="Release" /></a>
+  <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb"><img src="https://img.shields.io/badge/Colab-60s_Quickstart-111111?style=flat-square&labelColor=262626" alt="Open in Colab" /></a>
+  <a href="https://rahulchaube1.github.io/Kestrel/"><img src="https://img.shields.io/badge/Docs-Interactive_Site-111111?style=flat-square&labelColor=262626" alt="Interactive Site" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-111111?style=flat-square&labelColor=262626" alt="License: Apache 2.0" /></a>
   <img src="https://img.shields.io/badge/Binary-5.1_MB_Rust-111111?style=flat-square&labelColor=262626" alt="5.1 MB Rust Binary" />
-  <img src="https://img.shields.io/badge/Python-3.10%2B-111111?style=flat-square&labelColor=262626" alt="Python 3.10+" />
   <a href="editors/vscode"><img src="https://img.shields.io/badge/IDE-VS_Code_%26_Open_VSX-111111?style=flat-square&labelColor=262626" alt="VS Code and Open VSX" /></a>
 </p>
 
 <p align="center">
+  <a href="https://rahulchaube1.github.io/Kestrel/">Interactive Docs</a> &nbsp;·&nbsp;
+  <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb">Open in Colab</a> &nbsp;·&nbsp;
   <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
   <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
   <a href="#integrations">Integrations</a> &nbsp;·&nbsp;
-  <a href="#mission-control--ide-extension">IDE &amp; Dashboard</a> &nbsp;·&nbsp;
   <a href="docs/PUBLISHING.md">Distribution</a>
 </p>
 
