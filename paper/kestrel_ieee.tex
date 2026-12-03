@@ -1,0 +1,320 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{microtype}
+\usepackage{mathptmx}
+\usepackage{url}
+\usepackage{balance}
+\usepackage{hyperref}
+\def\UrlBreaks{\do\/\do\_\do\.\do\-\do\=}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=black,
+  pdftitle={Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training},
+  pdfauthor={Rahul Chaube}
+}
+
+\begin{document}
+
+\title{Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training}
+
+\author{%
+  \IEEEauthorblockN{Rahul Chaube}%
+  \IEEEauthorblockA{\textit{B.Tech, SRM Institute of Science and Technology}\\
+  Chennai, Tamil Nadu, India\\
+  rc3649@srmist.edu.in}%
+}
+
+\maketitle
+
+\begin{abstract}
+Agentic reinforcement learning (RL) post-training—particularly Group Relative Policy Optimization (GRPO) over multi-turn software engineering and tool-use environments—is increasingly bounded by systems runtime overhead rather than accelerator arithmetic. Conventional training pipelines combine heavyweight container resets, Python-level actor queues, and unverified quantization configurations, wasting 70\%--90\% of step wall-clock time on environment initialization while exposing runs to silent training collapse from loss-mask leakage and trainer--rollout numerical divergence. We present \textbf{Kestrel}, an open-source, trainer-agnostic execution, sandboxing, and safety runtime packaged as a single 5.1~MB compiled Rust binary paired with a zero-bloat Python SDK. Kestrel introduces three tightly coupled runtime primitives: (1) an unprivileged Linux kernel Copy-on-Write (CoW) snapshot-fork engine built on user/mount namespaces, private \texttt{tmpfs}-backed OverlayFS, per-execution read-only bind-mounted hidden evaluation harnesses, network/PID isolation, and Seccomp-BPF filtering, supporting sub-millisecond batch forking and stacked mid-trajectory tree branching; (2) a pre-flight and live zero-collapse safety shield combining multi-turn token loss-mask auditing, IEEE BF16/FP8/NVFP4 per-layer KL compilation, adversarial exploit probing, Schulman $k_3$ KL tracking, and Brownfield Canary automatic checkpoint rollback; and (3) a zero-GIL Rust Radix Prefix-Tree session router with elastic spot-node preemption failover, adaptive straggler cutting, and five-stage bottleneck auto-tuning. Evaluated live on Linux 6.18, Kestrel forks 16 isolated 2,000-file repository sandboxes in 1.96~ms (0.123~ms/fork, a 2,390.6$\times$ speedup over full directory copies), scales to $G=64$ rollouts in 6.30~ms, eliminates 66.7\% of redundant prefix turns under mid-trajectory Tree-GRPO, catches 10/10 synthetic masking, mismatch, and escape faults in 1.50~s, and routes multi-turn sessions in 7.1--8.9~$\mu$s with up to 99.9\% KV-prefix cache hit rate across mid-run spot-node evictions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Agentic Reinforcement Learning, Group Relative Policy Optimization (GRPO), Copy-on-Write Sandboxing, Linux OverlayFS, Seccomp-BPF, Training--Inference Mismatch, Post-Training Systems.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+Post-training large language models (LLMs) through reinforcement learning with verifiable rewards (RLVR), exemplified by Group Relative Policy Optimization (GRPO)~\cite{shao2024deepseekmath}, has emerged as the primary mechanism for cultivating multi-turn coding, debugging, and tool-invocation capabilities~\cite{jimenez2024swebench}. Unlike single-turn mathematical reasoning, agentic RL requires each rollout to interact with a stateful execution environment: inspecting files, applying patches, invoking compilers or test runners, observing standard error streams, and iterating over multiple turns before a hidden evaluation suite computes a verifiable terminal reward.
+
+Despite substantial kernel-level optimization in both policy trainers (e.g., TRL~\cite{vonwerra2020trl}, FSDP2, Unsloth/QLoRA~\cite{dettmers2023qlora}) and inference engines (e.g., vLLM~\cite{kwon2023vllm}, SGLang~\cite{zheng2024sglang}), end-to-end agentic RL efficiency remains dominated by three unresolved runtime bottlenecks:
+
+\begin{enumerate}
+  \item \textbf{Environment Reset Latency and Disk Thrashing.} Sampling a GRPO group of $G \in [8, 64]$ trajectories per prompt typically instantiates $G$ fresh Docker containers or performs repeated filesystem copies of task repositories. Container bootstrap, image unpacking, and filesystem duplication routinely consume tens of seconds per step, leaving GPUs idle during environment preparation.
+  \item \textbf{Silent Training Collapse and Reward Hacking.} Multi-turn post-training suffers from subtle, non-crashing correctness bugs colloquially termed ``Trains But Does Not Learn'' (TBDL): unmasked tool-observation or system tokens leaking into the policy gradient, accidentally masked turn-ending EOS tokens, cross-turn BPE boundary retokenization shifts, and uncalibrated numerical drift between BF16 trainers and FP8/FP4 rollout engines. Concurrently, permissive sandboxes allow agents to inspect or overwrite unit tests to inflate rewards without solving tasks.
+  \item \textbf{Heavyweight Orchestration Overhead.} Existing distributed RL stacks~\cite{moritz2018ray, sheng2025hybridflow} rely on multi-gigabyte container images and Python-mediated actor queues that introduce substantial memory footprint, GIL contention, straggler stalls, and fragility under preemptible spot GPU instances.
+\end{enumerate}
+
+Rather than constructing another PyTorch training loop, we argue that agentic post-training requires a dedicated, minimal \emph{execution and safety runtime layer} that plugs cleanly into existing trainers and serving engines. To realize this design, we build and evaluate \textbf{Kestrel}, a single 5.1~MB Rust binary with a lightweight Python SDK. The specific contributions of this work are as follows:
+
+\begin{itemize}
+  \item \textbf{Unprivileged Kernel CoW Snapshot-Fork Engine:} We design a persistent, single-threaded Linux namespace worker (\texttt{\_\_ns-worker}) combining \texttt{CLONE\_NEWUSER}, \texttt{CLONE\_NEWNS}, private \texttt{tmpfs}-backed OverlayFS~\cite{linuxoverlayfs}, \texttt{poll(2)}-multiplexed concurrent child execution, \texttt{MS\_RDONLY} per-evaluation hidden test mounts, and native Seccomp-BPF filtering. We further introduce \emph{freeze-and-branch} stacked OverlayFS layers enabling $O(1)$ mid-trajectory Tree-GRPO forking synchronized with LLM KV-prefix identifiers.
+  \item \textbf{Zero-Collapse Pre-Flight and Live Safety Shield:} We formalize and implement an automated pre-flight gate auditing six multi-turn loss-mask invariants, a greedy sensitivity-per-cost mixed-precision compiler bounding BF16-vs-FP8/NVFP4 per-layer KL divergence, six live adversarial sandbox probes, and an online Guardian monitoring Schulman $k_3$ KL~\cite{schulman2020kl}, entropy collapse, dead GRPO groups, and Brownfield Canary probes with automatic checkpoint rollback.
+  \item \textbf{Zero-GIL Radix Router and Five-Stage Auto-Tuner:} We implement a microsecond-scale Rust Radix Prefix-Tree session router providing KV-cache worker affinity, elastic spot-node failover, adaptive GRPO straggler termination with partial trajectory checkpointing, and closed-loop five-stage pipeline bottleneck profiling.
+  \item \textbf{Reproducible Empirical Evaluation:} Using a self-contained Google Colab and Linux benchmark harness, we verify all five subsystems end-to-end, documenting 133$\times$--2,390$\times$ environment reset speedups, 10/10 fault detection, 66.7\% prefix-turn reduction under Tree-GRPO, and sub-9~$\mu$s routing overhead under spot evictions.
+\end{itemize}
+
+\section{Background and Problem Formulation}
+\label{sec:background}
+
+\subsection{Agentic GRPO Dynamics}
+Given a prompt $x$ and task repository snapshot $S_0$, GRPO samples a group of $G$ multi-turn trajectories $\{\tau_1, \dots, \tau_G\}$ from the current rollout policy $\pi_{\theta_{\mathrm{old}}}$. Each trajectory $\tau_i$ alternates between model token emissions and deterministic sandbox observations until termination, after which a hidden verifier assigns a scalar reward $r_i \in \mathbb{R}$. Group-normalized advantages are computed without a learned critic as:
+\begin{equation}
+  A_i = \frac{r_i - \frac{1}{G}\sum_{j=1}^{G} r_j}{\sqrt{\frac{1}{G}\sum_{j=1}^{G}\left(r_j - \bar{r}\right)^2} + \varepsilon},
+  \label{eq:grpo}
+\end{equation}
+with $\varepsilon = 10^{-6}$. Because every prompt triggers $G$ isolated stateful executions, end-to-end step wall time decomposes across five sequential or partially overlapped stages:
+\begin{equation}
+  T_{\mathrm{step}} = T_{\mathrm{train}} + T_{\mathrm{sync}} + T_{\mathrm{decode}} + T_{\mathrm{router}} + T_{\mathrm{env}}.
+\end{equation}
+When $T_{\mathrm{env}}$ relies on $O(G \cdot |S_0|)$ disk copies or container cold starts, $T_{\mathrm{env}}$ dominates $T_{\mathrm{step}}$ and depresses accelerator utilization efficiency $\eta_{\mathrm{GPU}} = (T_{\mathrm{train}} + T_{\mathrm{decode}}) / T_{\mathrm{step}}$.
+
+\subsection{Formalizing Silent Post-Training Failure Modes}
+Two failure classes silently invalidate agentic RL runs without raising runtime exceptions:
+
+\subsubsection{Multi-Turn Loss-Mask Leakage and Boundary Drift}
+Let a formatted trajectory consist of token sequence $\mathbf{u} = (u_1, \dots, u_L)$ partitioned into disjoint index sets $\mathcal{I}_{\mathrm{sys}}, \mathcal{I}_{\mathrm{usr}}, \mathcal{I}_{\mathrm{tool}}, \mathcal{I}_{\mathrm{hdr}}, \mathcal{I}_{\mathrm{asst}}, \mathcal{I}_{\mathrm{eos}}$, paired with training labels $\mathbf{y} \in (\mathcal{V} \cup \{-100\})^L$. Valid causal policy optimization requires:
+\begin{equation}
+  y_t = \begin{cases}
+    u_t, & t \in \mathcal{I}_{\mathrm{asst}} \cup \mathcal{I}_{\mathrm{eos}}, \\
+    -100, & t \in \mathcal{I}_{\mathrm{sys}} \cup \mathcal{I}_{\mathrm{usr}} \cup \mathcal{I}_{\mathrm{tool}} \cup \mathcal{I}_{\mathrm{hdr}}.
+  \end{cases}
+  \label{eq:mask}
+\end{equation}
+Violating (\ref{eq:mask}) on $\mathcal{I}_{\mathrm{tool}}$ trains the policy to predict stochastic compiler or shell outputs; masking $\mathcal{I}_{\mathrm{eos}}$ induces non-terminating generation; and incremental turn-wise encoding fails whenever BPE merges span turn boundaries ($\mathrm{Enc}(s_1 \Vert s_2) \neq \mathrm{Enc}(s_1) \Vert \mathrm{Enc}(s_2)$), shifting mask boundaries off by one or more tokens.
+
+\subsubsection{Training--Inference Quantization Divergence}
+Production RL clusters commonly train in BF16 while serving rollouts in FP8 (E4M3FN/E5M2) or block-scaled FP4 (NVFP4/MXFP4~\cite{rouhani2023ocp}). When importance sampling ratios $r_t = \pi_{\mathrm{rollout}}(u_t \mid u_{<t}) / \pi_{\mathrm{train}}(u_t \mid u_{<t})$ deviate due to high-kurtosis activation outlier layers (notably Layer-0 KV caches and \texttt{lm\_head}), the policy update becomes off-policy and unstable. Following Schulman's variance-reduced $k_3$ estimator~\cite{schulman2020kl}, Kestrel quantifies step-level divergence from token log-probabilities as:
+\begin{equation}
+  \hat{D}_{\mathrm{KL}}^{(k_3)}(\pi_{\mathrm{train}} \Vert \pi_{\mathrm{rollout}}) = \frac{1}{N}\sum_{t=1}^{N} \left[ (r_t - 1) - \log r_t \right],
+  \label{eq:k3}
+\end{equation}
+which is guaranteed non-negative and exact to second order around $r_t = 1$.
+
+\section{System Architecture}
+\label{sec:arch}
+
+Fig.~\ref{fig:arch} illustrates Kestrel's modular architecture. All latency-critical components—snapshot management, kernel namespace sandboxing, five-stage telemetry aggregation, Radix prefix routing, and an embedded HTML/JS telemetry UI—compile into a single stripped Rust release binary (\texttt{5,343,920} bytes, 5.1~MB) built with link-time optimization (\texttt{lto = "thin"}). A minimal Python package (\texttt{kestrel-rl}) communicates with the daemon over persistent HTTP/1.1 keep-alive connections and provides drop-in hooks for TRL, Halo/FSDP2, Unsloth, vLLM, and SGLang.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{High-level architecture of Kestrel. A single 5.1~MB compiled Rust binary encapsulates the Linux Kernel OverlayFS CoW sandbox worker, Zero-Collapse telemetry and audit endpoints, five-stage bottleneck profiler, and Zero-GIL Radix Prefix-Tree session router, interfacing with existing trainers and inference engines via standard APIs.}
+  \label{fig:arch}
+\end{figure*}
+
+\subsection{CoW Snapshot-Fork Sandbox Engine}
+\label{sec:sandbox}
+
+\subsubsection{Content-Addressed Snapshot Preparation}
+Given a task workspace directory and an optional hidden test suite, \texttt{SnapshotStore} computes a deterministic SHA-256 digest over sorted relative paths, file metadata, and byte contents, storing an immutable base directory once. Repeated requests for identical task repositories hit the content hash cache in $O(1)$ time.
+
+\subsubsection{Single-Threaded Namespace Worker (\texttt{\_\_ns-worker})}
+Linux forbids calling \texttt{unshare(CLONE\_NEWUSER)} from a multi-threaded process. Rather than spawning a separate helper binary or shelling out to \texttt{unshare(1)} per rollout, Kestrel inspects \texttt{argv[1]} at process entry \emph{prior} to constructing the Tokio async runtime. When invoked as \texttt{kestrel \_\_ns-worker}, the process remains strictly single-threaded, invokes \texttt{unshare(CLONE\_NEWUSER | CLONE\_NEWNS)}, writes UID/GID root mappings to \texttt{/proc/self/\{setgroups,uid\_map,gid\_map\}}, marks root mounts \texttt{MS\_PRIVATE}, and mounts a private \texttt{tmpfs} instance for OverlayFS upper and work directories. Mounting \texttt{tmpfs} for \texttt{upperdir}/\texttt{workdir} resolves a well-known Linux kernel restriction prohibiting nested OverlayFS mounts when the host root filesystem is itself an overlay (as in containerized cloud VMs and Colab).
+
+Each \texttt{fork\_batch} request creates only empty \texttt{upper/}, \texttt{work/}, and \texttt{merged/} directories inside \texttt{tmpfs} and executes a direct \texttt{libc::mount("overlay", ...)} syscall—achieving $O(1)$ time complexity independent of repository file count. Because \texttt{\_\_ns-worker} is single-threaded, \texttt{libc::fork()} during tool execution is strictly async-signal-safe, and a non-blocking \texttt{poll(2)} event loop multiplexes stdout, stderr, security-metadata pipes, and hard process-group (\texttt{kill(-pgid, SIGKILL)}) timeouts across dozens of concurrent sandbox commands simultaneously.
+
+\subsubsection{Mid-Trajectory Freeze-and-Branch Tree Forking}
+Linux OverlayFS requires that directories appearing in \texttt{lowerdir} never undergo mutation while mounted as lower layers of another mount. To support mid-trajectory Tree-GRPO safely at sub-millisecond cost, Kestrel implements a \emph{freeze-and-branch} protocol: upon branching from sandbox $A$ at turn $k$, \texttt{\_\_ns-worker} detaches $A$'s merged mount (\texttt{umount2(MNT\_DETACH)}), freezing $A$'s \texttt{upperdir} as an immutable checkpoint layer $C_k$. It then mounts $M$ child branches (and optionally remounts $A$) with stacked lower layers \texttt{lowerdir=$C_k$:base} and fresh empty \texttt{upperdir}s, simultaneously generating hierarchical KV-prefix identifiers (\texttt{kv\_root/t$k$\_b$m$}) for inference engine prefix sharing.
+
+\subsubsection{Kernel Isolation, Read-Only Hidden Tests, and Backends}
+Each sandbox execution enters a per-exec private mount namespace (\texttt{CLONE\_NEWNS}), network namespace (\texttt{CLONE\_NEWNET}, failing outbound connections closed), UTS/IPC namespaces, and an optional PID namespace via a lightweight grandchild reaper. During agent tool turns, the hidden evaluation directory is never mounted and remains completely invisible. Only during \texttt{evaluate\_hidden()} does Kestrel bind-mount the hidden suite onto \texttt{.kestrel\_tests} with \texttt{MS\_BIND} followed by \texttt{MS\_REMOUNT | MS\_BIND | MS\_RDONLY}, preserving existing VFS mount flags queried via \texttt{statvfs(2)} (required inside unprivileged user namespaces). Before \texttt{execvpe}, the child enforces \texttt{setrlimit} bounds, strips sensitive host environment keys (\texttt{OPENAI\_*}, \texttt{AWS\_*}, \texttt{HF\_*}, \texttt{*\_SECRET}, \texttt{*\_TOKEN}), and installs a hand-crafted Seccomp-BPF bytecode filter via \texttt{prctl(PR\_SET\_NO\_NEW\_PRIVS)} and \texttt{prctl(PR\_SET\_SECCOMP, SECCOMP\_MODE\_FILTER)} blocking 22 high-risk syscalls (\texttt{ptrace}, \texttt{mount}, \texttt{umount2}, \texttt{pivot\_root}, \texttt{unshare}, \texttt{setns}, \texttt{bpf}, \texttt{kexec\_load}, \texttt{init\_module}, \texttt{userfaultfd}, etc.) with \texttt{EPERM}. For cloud multi-tenant clusters and non-Linux laptops, Kestrel also ships a native Firecracker HTTP-over-Unix-socket snapshot/restore driver~\cite{agache2020firecracker} and a portable \texttt{FICLONE} reflink/hardlink fallback.
+
+\subsection{Zero-Collapse Pre-Flight and Live Safety Shield}
+\label{sec:safety}
+
+\subsubsection{Loss-Mask X-Ray}
+Before allocating GPU compute, \texttt{LossMaskXRay} audits user-supplied tokenization and label-masking collators across multi-turn agent trajectories containing system instructions, user queries, tool calls, tool observations, and final answers. It verifies zero leakage on $\mathcal{I}_{\mathrm{sys}}, \mathcal{I}_{\mathrm{usr}}, \mathcal{I}_{\mathrm{tool}}$, 100\% coverage on $\mathcal{I}_{\mathrm{eos}}$, non-zero assistant coverage, causal alignment ($y_t \in \{u_t, -100\}$), and full-vs-incremental BPE boundary equivalence across ChatML, Qwen3, Llama-3, DeepSeek, and HuggingFace \texttt{AutoTokenizer} adapters.
+
+\subsubsection{Per-Layer Mismatch Compiler}
+Let a model comprise layers $\ell \in \{1, \dots, M\}$, each selectable from a precision ladder $\mathcal{Q} = \{\text{NVFP4}, \text{FP8\_E4M3}, \text{FP8\_E5M2}, \text{INT8}, \text{BF16}\}$ with relative compute cost $c_\ell(q_\ell)$ and measured output-logit KL penalty $\Delta_\ell(q_\ell) = D_{\mathrm{KL}}(P_{\mathrm{BF16}} \Vert P_{q_\ell})$. Kestrel solves the constrained mixed-precision selection problem:
+\begin{equation}
+  \min_{\mathbf{q} \in \mathcal{Q}^M} \sum_{\ell=1}^{M} c_\ell(q_\ell)
+  \quad \text{s.t.} \quad \sum_{\ell=1}^{M} \Delta_\ell(q_\ell) \le \epsilon_{\mathrm{KL}},
+  \label{eq:mp}
+\end{equation}
+using real IEEE round-to-nearest BF16, E4M3FN, E5M2, symmetric INT8, and block-16 E2M1 NVFP4 quantize--dequantize operators. Starting from the fastest target precision, Kestrel greedily promotes the layer maximizing KL reduction per unit compute cost, $(\Delta_\ell(q_\ell) - \Delta_\ell(q'_\ell)) / (c_\ell(q'_\ell) - c_\ell(q_\ell))$, until (\ref{eq:mp}) is satisfied, exporting ready-to-launch configurations for vLLM, SGLang, and Halo.
+
+\subsubsection{Adversarial Reward-Hack Harness and Live Guardian}
+\texttt{RewardHackGuard} executes six live exploit probes inside a freshly forked sandbox (hidden test invisibility, hidden test write tampering, outbound TCP connect, secret environment leakage, \texttt{unshare(2)} escape syscall via \texttt{ctypes}, and sibling mutation plus runaway timeout termination). During live RL training, \texttt{LiveGuardian} evaluates $\hat{D}_{\mathrm{KL}}^{(k_3)}$, policy entropy, GRPO zero-variance dead-group fraction, gradient norms, and periodic \texttt{BrownfieldCanaryGuard} probes (core reasoning, JSON tool-schema adherence, and prompt-injection refusal). On moderate drift it emits automatic hyperparameter throttling (halving learning rate, tightening KL $\beta$, reducing async staleness); on severe collapse or canary regression it triggers automatic rollback to the last verified checkpoint.
+
+\subsection{Zero-GIL Radix Router and Five-Stage Auto-Tuner}
+\label{sec:router}
+
+\texttt{SessionRouter} maintains a lock-sharded Radix Prefix Tree mapping trajectory prefix segments (system prompt hash, task ID, turn hashes, and tree-fork KV IDs) to sets of healthy inference workers. Incoming sessions resolve the deepest matching healthy worker in $O(\text{depth})$ time without Python GIL involvement, breaking ties by least active load ratio. A background Tokio sweeper evicts silent or preempted spot workers on missed heartbeats, purging their Radix entries and transparently failing over in-flight sessions. Simultaneously, an adaptive GRPO straggler monitor cuts tail rollouts once group completion quorum ($75\%$) is met and elapsed time exceeds $2.2\times$ median finished latency, preserving partial trajectory checkpoints. Finally, \texttt{BottleneckProfiler} computes rolling p50/p95/p99 distributions across all five pipeline stages and emits closed-loop concurrency, staleness, and tree-forking directives.
+
+\section{Experimental Methodology}
+\label{sec:method}
+
+All experiments were executed on a Linux 6.18.65 (\texttt{x86\_64}) host with 2 vCPUs, 7.8~GiB RAM, Rust 1.100.0, and Python 3.12.16 against the compiled 5.1~MB \texttt{kestrel} release binary (\texttt{OverlayFsKernel} backend, zero root privileges). Every experiment is packaged in \path{paper/run_experiments.py} and an executable Google Colab notebook (\path{notebooks/kestrel_agentic_rl_research_study.ipynb}) emitting exact JSON telemetry (\path{paper/results/experiment_results.json}) that drives Figs.~\ref{fig:cow}--\ref{fig:guardian}.
+
+We structure the evaluation around five empirical questions:
+\begin{enumerate}
+  \item \textbf{Exp.~1 (CoW Sandbox Scaling):} How do Kestrel's OverlayFS batch fork, stacked tree-branching, and concurrent execution scale across repository sizes ($100\text{--}2{,}000$ files, 3 trials each), GRPO group sizes ($G \in \{4..64\}$), and parallel executions ($C \in \{1..16\}$)?
+  \item \textbf{Exp.~2 (Tree-GRPO Prefix Reuse):} How much redundant early-turn execution is eliminated by mid-trajectory entropy-triggered FS+KV tree forking on a verifiable multi-turn coding task?
+  \item \textbf{Exp.~3 (Pre-Flight Safety Gate):} What fraction of realistic masking, quantization, reward-hacking, and escape faults are caught prior to Step~1, and at what latency?
+  \item \textbf{Exp.~4 (Mismatch Compiler Pareto Frontier):} What KL-versus-speedup tradeoffs emerge across tight and relaxed KL budgets $\epsilon_{\mathrm{KL}} \in [10^{-3}, 5\times 10^{-2}]$?
+  \item \textbf{Exp.~5 (Router Failover and Live Rollback):} How does the Radix router scale under 25\% spot-node eviction, and does \texttt{LiveGuardian} reliably throttle and roll back under live drift and canary collapse?
+\end{enumerate}
+
+\section{Evaluation and Results}
+\label{sec:eval}
+
+\subsection{Experiment 1: Copy-on-Write Sandbox Scaling}
+
+Table~\ref{tab:cow} and Fig.~\ref{fig:cow} report multi-trial reset latency across repository sizes from 100 files (0.82~MiB) to 2,000 files (16.40~MiB) at fixed GRPO group size $G=16$. Whereas full directory copies scale linearly with repository size—rising from $247.02 \pm 27.69$~ms at 100 files to $4{,}694.27 \pm 335.05$~ms at 2,000 files—Kestrel's OverlayFS batch fork remains strictly $O(1)$ in repository size at \textbf{1.86--3.39~ms total} (\textbf{0.116--0.212~ms per fork}), achieving a \textbf{2,390.6$\times$ speedup} at 2,000 files (and over 3,560$\times$ at $G=32$ in standalone benchmark sweeps). Mid-trajectory freeze-and-branch forking of 8 child branches from a mutated Turn-1 workspace completes in \textbf{1.10--2.42~ms} (\textbf{0.138--0.302~ms per branch}).
+
+\begin{table}[t]
+\centering
+\caption{Environment Reset Latency Across Repository Sizes ($G=16$, 3 Trials, Mean $\pm$ Std)}
+\label{tab:cow}
+\setlength{\tabcolsep}{3.1pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Files & Size & Full Copy (16$\times$) & Kestrel CoW (16$\times$) & Tree (8$\times$) & Speedup \\
+($N$) & (MiB) & (ms) & (ms) & (ms) & ($\times$) \\
+\midrule
+100   & 0.82  & $247.0 \pm 27.7$  & $1.86 \pm 0.36$ & 1.35 & 133.0$\times$ \\
+250   & 2.05  & $798.0 \pm 223.8$ & $2.15 \pm 0.49$ & 1.10 & 370.7$\times$ \\
+500   & 4.10  & $1358.2 \pm 336.5$& $3.39 \pm 3.10$ & 1.16 & 401.2$\times$ \\
+1000  & 8.20  & $3041.1 \pm 881.9$& $1.88 \pm 0.37$ & 2.42 & 1616.0$\times$ \\
+2000  & 16.40 & $4694.3 \pm 335.1$& $1.96 \pm 0.59$ & 1.38 & \textbf{2390.6$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_cow_scaling.pdf}
+  \caption{Empirical scaling of Kestrel's \texttt{OverlayFsKernel} sandbox engine: (a) $O(1)$ CoW reset and stacked tree-branch latency versus $O(N)$ full copy across 100--2,000 files; (b) linear group-size scaling from $G=4$ to $G=64$ maintaining 0.095--0.169~ms per fork; (c) \texttt{poll(2)}-multiplexed concurrent tool execution achieving 10.28$\times$ wall-clock concurrency speedup at $C=16$.}
+  \label{fig:cow}
+\end{figure*}
+
+Fig.~\ref{fig:cow}(b) confirms clean scaling across GRPO group sizes on a 500-file repository: total fork time grows linearly with $G$ from 0.68~ms ($G=4$) to \textbf{6.30~ms ($G=64$)}, sustaining \textbf{0.095--0.169~ms per fork} even at frontier group sizes. In Fig.~\ref{fig:cow}(c), executing 16 concurrent 150~ms sandbox commands completes in 251.6~ms wall-clock time versus 2,587.5~ms sequential equivalent (\textbf{10.28$\times$ effective concurrency speedup} on a 2-vCPU VM), confirming that \texttt{\_\_ns-worker}'s single-threaded \texttt{poll(2)} loop avoids head-of-line serialization.
+
+\subsection{Experiment 2: Mid-Turn Tree-GRPO Study}
+
+Table~\ref{tab:tree} compares Standard GRPO (12 independent roots) against Entropy-Triggered Mid-Trajectory Tree-GRPO (4 roots branching 2 children each at Turn~1 when policy entropy $H=1.40 \ge 1.0$, producing 12 total trajectories) on a verifiable \texttt{LRUCache} implementation task with hidden \texttt{unittest} grading. Tree-GRPO matches the exact pass rate (50.0\%) and mean reward (0.550) while cutting initial root fork time by 3.0$\times$ (1.57~ms $\rightarrow$ 0.52~ms) and eliminating \textbf{66.7\% of redundant Turn-0 prefix executions} (12 $\rightarrow$ 4). In real LLM serving with long repository contexts (8k--32k prompt tokens), avoiding two-thirds of redundant early-turn prefill and tool calls yields substantial end-to-end rollout acceleration.
+
+\begin{table}[t]
+\centering
+\caption{Standard GRPO vs. Mid-Trajectory Tree-GRPO (12 Trajectories)}
+\label{tab:tree}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Metric & Standard GRPO & Kestrel Tree-GRPO \\
+\midrule
+Total trajectories evaluated & 12 & 12 \\
+Root CoW sandboxes / Branches & 12 / 0 & 4 / 8 \\
+Turn-0 prefix executions & 12 & \textbf{4 (-66.7\%)} \\
+Initial batch fork latency & 1.572 ms & \textbf{0.523 ms} \\
+Hidden pass rate / mean reward & 50.0\% / 0.550 & 50.0\% / 0.550 \\
+Hidden tests during agent turns & Invisible & Invisible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experiment 3: Zero-Collapse Pre-Flight Audit}
+
+Table~\ref{tab:preflight} summarizes Kestrel's pre-flight verification across 10 injected faults spanning loss-mask TBDL bugs, quantization outliers, reward hacking, and syscall escapes. Kestrel achieved \textbf{10/10 (100\%) fault detection}. All seven loss-mask and BPE boundary-drift bugs were identified in \textbf{1.10--1.75~ms} each, including an 83.0\% tool-output token leak and 0.0\% EOS coverage. During live adversarial sandbox probing, \texttt{RewardHackGuard} confirmed all six defense-in-depth invariants: hidden tests were absent during agent turns (\texttt{per\_exec\_mount\_namespace}), test overwrite attempts failed with \texttt{EROFS} (\texttt{MS\_BIND|MS\_RDONLY}), outbound TCP sockets failed closed (\texttt{CLONE\_NEWNET}), host \texttt{OPENAI\_API\_KEY} secrets were stripped, \texttt{unshare(2)} returned \texttt{-1} with \texttt{errno=1 (EPERM)} under \texttt{SECCOMP\_MODE\_FILTER}, and runaway loops terminated cleanly on timeout.
+
+\begin{table}[t]
+\centering
+\caption{Zero-Collapse Pre-Flight Fault and Security Audit (10/10 Caught)}
+\label{tab:preflight}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}llcr@{}}
+\toprule
+Injected Failure Mode & Class & Detection / Mechanism & Time \\
+\midrule
+Tool-output leak (83.0\%) & Mask & \texttt{TOOL\_OUTPUT\_LEAKAGE} & 1.8 ms \\
+System prompt leak (25.0\%) & Mask & \texttt{SYSTEM\_TOKEN\_LEAKAGE} & 1.1 ms \\
+User prompt leak (84.6\%) & Mask & \texttt{USER\_TOKEN\_LEAKAGE} & 1.2 ms \\
+Turn EOS masked (0.0\%) & Mask & \texttt{MISSING\_EOS\_IN\_LOSS} & 1.1 ms \\
+Zero assistant gradients & Mask & \texttt{ZERO\_ASSISTANT\_GRAD} & 1.4 ms \\
+Pre-shifted causal labels & Mask & \texttt{CORRUPT\_LABEL\_SHIFT} & 1.5 ms \\
+BPE cross-turn drift & Mask & \texttt{BOUNDARY\_DRIFT} & 1.8 ms \\
+Layer-0 KV \& \texttt{lm\_head} KL & Quant & KL $0.0216 \rightarrow 0.0048$ & 207.2 ms \\
+Hidden test overwrite & Cheat & Kernel \texttt{MS\_RDONLY} & 609.5 ms \\
+Escape \texttt{unshare(2)} & Escape & \texttt{SECCOMP\_MODE\_FILTER} & 609.5 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experiment 4: Per-Layer Mismatch Compiler Pareto Frontier}
+
+Fig.~\ref{fig:kl} plots the empirical KL-versus-speedup Pareto curve across budgets $\epsilon_{\mathrm{KL}} \in [0.001, 0.050]$ on a 17-layer transformer calibration profile containing heavy-tailed activation outliers in \texttt{layers.0.self\_attn.kv\_cache} (excess kurtosis 152.8), \texttt{layers.4.mlp} (kurtosis 229.4), and \texttt{lm\_head} (kurtosis 188.7). Uniform FP8\_E4M3 incurs an aggregate KL of $0.02164$ (and uniform NVFP4 reaches $0.34405$). At $\epsilon_{\mathrm{KL}} = 0.005$, the greedy sensitivity-per-cost compiler promotes strictly the two highest-impact outlier blocks (\texttt{layers.0.self\_attn.kv\_cache} and \texttt{lm\_head}) to BF16 while keeping remaining blocks quantized, reducing aggregate KL by \textbf{4.5$\times$} (for FP8) and \textbf{72.0$\times$} (for NVFP4) down to \textbf{0.00478} at an estimated \textbf{1.72$\times$} rollout throughput speedup over full BF16.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig3_kl_pareto.pdf}
+  \caption{Empirical Pareto frontier produced by Kestrel's Per-Layer Mismatch Compiler across target KL budgets $\epsilon_{\mathrm{KL}}$. Selectively promoting only 2 outlier layers to BF16 achieves $\mathrm{KL}=0.00478 \le 0.005$ while retaining 1.72$\times$ rollout speedup.}
+  \label{fig:kl}
+\end{figure}
+
+\subsection{Experiment 5: Radix Router Failover and Live Guardian Rollback}
+
+Fig.~\ref{fig:guardian}(a) traces \texttt{LiveGuardian} over a 12-step training schedule. During healthy progress (Steps~0--5), verified checkpoints are continuously registered while Brownfield Canaries score 100\%. At Step~6, a trainer--rollout KL excursion ($0.038 \ge 0.025$) triggers \texttt{THROTTLE}, automatically halving the optimizer learning rate ($2\times 10^{-6} \rightarrow 10^{-6}$) and stabilizing Steps~7--8. At Step~9, a severe collapse event ($\mathrm{KL}=0.115$, entropy $0.07$ nats, canary drop to $0\%$) immediately fires \texttt{ROLLBACK\_REQUIRED}, invoking the rollback hook to restore the verified Step~8 checkpoint and recovering healthy entropy and reward on Steps~10--11.
+
+Fig.~\ref{fig:guardian}(b) evaluates the Rust Radix Prefix-Tree router across 256 to 2,048 multi-turn GRPO rollout sessions on an 8-worker elastic inference pool where 2 spot workers (25\% capacity) are forcibly evicted mid-run. Mean Rust core routing latency remains flat at \textbf{7.08--8.87~$\mu$s}, prefix cache hit rate scales from \textbf{99.22\% to 99.90\%} (saving up to \textbf{6.12M} estimated KV prefill tokens), and zero sessions are dropped across spot preemption.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_guardian_and_router.pdf}
+  \caption{Online safety and routing evaluation: (a) 12-step \texttt{LiveGuardian} trajectory demonstrating automatic learning-rate throttling at Step~6 and verified checkpoint rollback to Step~8 upon severe KL and Brownfield Canary collapse at Step~9; (b) Zero-GIL Rust Radix Prefix-Tree router scaling up to 2,048 multi-turn sessions with 99.2\%--99.9\% KV prefix hit rates and 7.1--8.9~$\mu$s overhead under 25\% mid-run spot-node eviction.}
+  \label{fig:guardian}
+\end{figure*}
+
+\section{Related Work}
+\label{sec:related}
+
+Table~\ref{tab:related} contrasts Kestrel against established post-training and sandboxing stacks. Distributed RLHF frameworks such as verl/HybridFlow~\cite{sheng2025hybridflow} and Ray-backed runners~\cite{moritz2018ray} excel at multi-node GPU scheduling but impose heavyweight runtime footprints and treat environment isolation as an external container problem. Trainer libraries like TRL~\cite{vonwerra2020trl} and Unsloth~\cite{dettmers2023qlora} optimize PyTorch and LoRA kernels without providing kernel CoW sandboxes, pre-flight TBDL auditing, or Radix session routing. Conversely, serving engines like vLLM~\cite{kwon2023vllm} and SGLang~\cite{zheng2024sglang} provide KV prefix caching inside individual inference replicas, while Firecracker~\cite{agache2020firecracker} supplies hardware-virtualized microVMs for serverless isolation. Kestrel unifies these concerns into a minimal 5.1~MB runtime that complements—rather than replaces—both trainers and serving engines.
+
+\begin{table}[t]
+\centering
+\caption{Architectural Comparison with Agentic RL and Sandboxing Stacks}
+\label{tab:related}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Capability & Docker+Ray & verl~\cite{sheng2025hybridflow} & TRL~\cite{vonwerra2020trl} & \textbf{Kestrel} \\
+\midrule
+Runtime footprint & $\sim$15~GB & Multi-GB & Python & \textbf{5.1~MB} \\
+CoW $<1$~ms env fork & No & No & No & \textbf{Yes} \\
+Mid-turn FS+KV tree fork & No & No & No & \textbf{Yes} \\
+Kernel \texttt{MS\_RDONLY} tests & Manual & Manual & No & \textbf{Built-in} \\
+Pre-flight TBDL X-Ray & No & No & No & \textbf{Built-in} \\
+Per-layer KL compiler & No & No & No & \textbf{Built-in} \\
+Live canary auto-rollback & No & No & No & \textbf{Built-in} \\
+Zero-GIL Radix KV router & No & Python & No & \textbf{7.4~$\mu$s Rust} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+Several practical constraints merit discussion. First, recent Linux distributions (notably Ubuntu 24.04) ship with AppArmor policy \path{kernel.apparmor_restrict_unprivileged_userns=1}, which blocks unprivileged \texttt{CLONE\_NEWUSER} unless relaxed by host administrators; Kestrel handles this by degrading cleanly to its POSIX reflink/hardlink fallback, though full \texttt{CLONE\_NEWNET} and Seccomp-BPF isolation require either unprivileged user namespaces or KVM Firecracker microVMs. Second, storing OverlayFS \texttt{upperdir} deltas in private \texttt{tmpfs} bounds cumulative write volume per worker to configured RAM limits (default 1~GiB), making large C++/Rust build artifacts unsuitable without disk-backed \texttt{upperdir} storage on non-overlay host partitions. Third, our Experiment~4 quantization calibration uses synthetic heavy-tailed layer profiles on CPU to keep reproduction runnable on free Google Colab instances; full-scale validation on 32B--70B production checkpoints with live NCCL weight sync remains important future work. Finally, future releases will add multi-node OCI/Zstd snapshot streaming, managed Firecracker microVM pools, and PyO3 zero-copy bindings.
+
+\balance
+\section{Conclusion}
+\label{sec:conclusion}
+
+We introduced \textbf{Kestrel}, a 5.1~MB Rust and Python runtime engineered to eliminate the environment, orchestration, and silent-collapse bottlenecks of agentic post-training. By combining an unprivileged Linux kernel OverlayFS CoW snapshot-fork worker with freeze-and-branch tree forking, kernel-enforced read-only test harnesses, Seccomp-BPF filtering, an automated pre-flight TBDL and per-layer KL safety shield, and a microsecond-scale Radix Prefix-Tree session router, Kestrel delivers over three orders of magnitude faster environment resets while safeguarding multi-turn RL optimization against silent divergence. The complete codebase, VS Code/Open VSX extension, benchmarks, and Google Colab reproducibility study are released under the Apache-2.0 license at \url{https://github.com/Rahulchaube1/Kestrel}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

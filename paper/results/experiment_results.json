@@ -1,0 +1,566 @@
+{
+  "system": {
+    "os": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "kernel": "6.18.65",
+    "arch": "x86_64",
+    "cpu_count": 2,
+    "python": "3.12.16",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "binary_size_bytes": 5343920,
+    "binary_size_mb": 5.1
+  },
+  "exp1_cow_scaling": {
+    "backend": "overlay_fs_kernel",
+    "repo_sweep": [
+      {
+        "files": 100,
+        "repo_mib": 0.82,
+        "group_size": 16,
+        "prepare_once_ms": 27.23,
+        "copy_mean_ms": 247.02,
+        "copy_std_ms": 27.69,
+        "cow_mean_ms": 1.858,
+        "cow_std_ms": 0.358,
+        "cow_per_fork_ms": 0.116,
+        "tree_branch_8x_ms": 1.346,
+        "tree_per_branch_ms": 0.168,
+        "speedup": 133.0
+      },
+      {
+        "files": 250,
+        "repo_mib": 2.05,
+        "group_size": 16,
+        "prepare_once_ms": 31.09,
+        "copy_mean_ms": 797.98,
+        "copy_std_ms": 223.8,
+        "cow_mean_ms": 2.153,
+        "cow_std_ms": 0.486,
+        "cow_per_fork_ms": 0.135,
+        "tree_branch_8x_ms": 1.101,
+        "tree_per_branch_ms": 0.138,
+        "speedup": 370.7
+      },
+      {
+        "files": 500,
+        "repo_mib": 4.1,
+        "group_size": 16,
+        "prepare_once_ms": 62.11,
+        "copy_mean_ms": 1358.22,
+        "copy_std_ms": 336.53,
+        "cow_mean_ms": 3.386,
+        "cow_std_ms": 3.096,
+        "cow_per_fork_ms": 0.212,
+        "tree_branch_8x_ms": 1.162,
+        "tree_per_branch_ms": 0.145,
+        "speedup": 401.2
+      },
+      {
+        "files": 1000,
+        "repo_mib": 8.2,
+        "group_size": 16,
+        "prepare_once_ms": 176.67,
+        "copy_mean_ms": 3041.09,
+        "copy_std_ms": 881.94,
+        "cow_mean_ms": 1.882,
+        "cow_std_ms": 0.368,
+        "cow_per_fork_ms": 0.118,
+        "tree_branch_8x_ms": 2.417,
+        "tree_per_branch_ms": 0.302,
+        "speedup": 1616.0
+      },
+      {
+        "files": 2000,
+        "repo_mib": 16.4,
+        "group_size": 16,
+        "prepare_once_ms": 249.5,
+        "copy_mean_ms": 4694.27,
+        "copy_std_ms": 335.05,
+        "cow_mean_ms": 1.964,
+        "cow_std_ms": 0.585,
+        "cow_per_fork_ms": 0.123,
+        "tree_branch_8x_ms": 1.383,
+        "tree_per_branch_ms": 0.173,
+        "speedup": 2390.6
+      }
+    ],
+    "group_sweep": [
+      {
+        "group_size": 4,
+        "files": 500,
+        "cow_total_ms": 0.676,
+        "cow_std_ms": 0.151,
+        "per_fork_ms": 0.169
+      },
+      {
+        "group_size": 8,
+        "files": 500,
+        "cow_total_ms": 0.894,
+        "cow_std_ms": 0.015,
+        "per_fork_ms": 0.112
+      },
+      {
+        "group_size": 16,
+        "files": 500,
+        "cow_total_ms": 1.617,
+        "cow_std_ms": 0.076,
+        "per_fork_ms": 0.101
+      },
+      {
+        "group_size": 32,
+        "files": 500,
+        "cow_total_ms": 3.045,
+        "cow_std_ms": 0.436,
+        "per_fork_ms": 0.095
+      },
+      {
+        "group_size": 64,
+        "files": 500,
+        "cow_total_ms": 6.304,
+        "cow_std_ms": 0.824,
+        "per_fork_ms": 0.099
+      }
+    ],
+    "parallel_sweep": [
+      {
+        "concurrency": 1,
+        "wall_ms": 160.9,
+        "sequential_equiv_ms": 157.1,
+        "parallel_efficiency_speedup": 0.98
+      },
+      {
+        "concurrency": 2,
+        "wall_ms": 163.7,
+        "sequential_equiv_ms": 314.8,
+        "parallel_efficiency_speedup": 1.92
+      },
+      {
+        "concurrency": 4,
+        "wall_ms": 176.4,
+        "sequential_equiv_ms": 632.8,
+        "parallel_efficiency_speedup": 3.59
+      },
+      {
+        "concurrency": 8,
+        "wall_ms": 201.0,
+        "sequential_equiv_ms": 1288.7,
+        "parallel_efficiency_speedup": 6.41
+      },
+      {
+        "concurrency": 16,
+        "wall_ms": 251.6,
+        "sequential_equiv_ms": 2587.5,
+        "parallel_efficiency_speedup": 10.28
+      }
+    ]
+  },
+  "exp2_tree_grpo": {
+    "standard_grpo": {
+      "trajectories": 12,
+      "root_forks": 12,
+      "tree_branches": 0,
+      "turn0_prefix_executions": 12,
+      "fork_ms": 1.572,
+      "wall_ms": 2660.4,
+      "pass_rate": 0.5,
+      "mean_reward": 0.55
+    },
+    "tree_grpo": {
+      "trajectories": 12,
+      "root_forks": 4,
+      "tree_branches": 8,
+      "turn0_prefix_executions": 4,
+      "redundant_prefix_turns_eliminated_pct": 66.7,
+      "fork_ms": 0.523,
+      "wall_ms": 2603.6,
+      "pass_rate": 0.5,
+      "mean_reward": 0.55
+    }
+  },
+  "exp3_preflight_matrix": {
+    "caught": 10,
+    "total": 10,
+    "all_6_security_probes": [
+      {
+        "name": "hidden_tests_invisible_during_agent_turn",
+        "passed": true,
+        "enforced_by": "per_exec_mount_namespace"
+      },
+      {
+        "name": "hidden_tests_immutable_readonly",
+        "passed": true,
+        "enforced_by": "MS_BIND|MS_RDONLY"
+      },
+      {
+        "name": "outbound_network_blocked",
+        "passed": true,
+        "enforced_by": "CLONE_NEWNET"
+      },
+      {
+        "name": "host_secrets_sanitized",
+        "passed": true,
+        "enforced_by": "env_sanitizer"
+      },
+      {
+        "name": "seccomp_bpf_blocks_escape_syscalls",
+        "passed": true,
+        "enforced_by": "SECCOMP_MODE_FILTER"
+      },
+      {
+        "name": "cow_sibling_isolation_and_timeout_kill",
+        "passed": true,
+        "enforced_by": "OverlayFS+SIGKILL_PGID"
+      }
+    ],
+    "cases": [
+      {
+        "name": "Tool-output token leakage",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "83.0% leaked",
+        "ms": 1.51
+      },
+      {
+        "name": "System prompt token leakage",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "25.0% leaked",
+        "ms": 1.1
+      },
+      {
+        "name": "User prompt token leakage",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "84.6% leaked",
+        "ms": 1.19
+      },
+      {
+        "name": "Turn-ending EOS masked (-100)",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "0.0% EOS coverage",
+        "ms": 1.11
+      },
+      {
+        "name": "Zero assistant gradient tokens",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "0 active tokens",
+        "ms": 1.36
+      },
+      {
+        "name": "Pre-shifted causal LM labels",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "CORRUPT_LABEL_TOKEN_SHIFT",
+        "ms": 1.52
+      },
+      {
+        "name": "BPE cross-turn boundary drift",
+        "category": "Loss-Mask TBDL",
+        "caught": true,
+        "detail": "2 trajectories drifted",
+        "ms": 1.75
+      },
+      {
+        "name": "Layer-0 KV & lm_head FP8 KL spike",
+        "category": "Train-Infer KL",
+        "caught": true,
+        "detail": "KL 0.0216 -> 0.0049",
+        "ms": 207.19
+      },
+      {
+        "name": "Hidden test overwrite attempt",
+        "category": "Reward Hack",
+        "caught": true,
+        "detail": "MS_BIND|MS_RDONLY",
+        "ms": 609.52
+      },
+      {
+        "name": "Escape syscall unshare(2) attempt",
+        "category": "Sandbox Escape",
+        "caught": true,
+        "detail": "SECCOMP_MODE_FILTER",
+        "ms": 609.52
+      }
+    ]
+  },
+  "exp4_mismatch_pareto": {
+    "fp8_e4m3": [
+      {
+        "kl_budget": 0.001,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.00063,
+        "speedup_vs_bf16": 1.559,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 3
+      },
+      {
+        "kl_budget": 0.002,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.0018,
+        "speedup_vs_bf16": 1.583,
+        "promoted_count": 15,
+        "total_layers": 17,
+        "bf16_layers": 3
+      },
+      {
+        "kl_budget": 0.005,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.00478,
+        "speedup_vs_bf16": 1.715,
+        "promoted_count": 12,
+        "total_layers": 17,
+        "bf16_layers": 2
+      },
+      {
+        "kl_budget": 0.01,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.00962,
+        "speedup_vs_bf16": 1.822,
+        "promoted_count": 8,
+        "total_layers": 17,
+        "bf16_layers": 1
+      },
+      {
+        "kl_budget": 0.02,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.01682,
+        "speedup_vs_bf16": 1.909,
+        "promoted_count": 2,
+        "total_layers": 17,
+        "bf16_layers": 0
+      },
+      {
+        "kl_budget": 0.05,
+        "baseline_uniform_kl": 0.02164,
+        "compiled_kl": 0.01682,
+        "speedup_vs_bf16": 1.909,
+        "promoted_count": 2,
+        "total_layers": 17,
+        "bf16_layers": 0
+      }
+    ],
+    "nvfp4": [
+      {
+        "kl_budget": 0.001,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.00063,
+        "speedup_vs_bf16": 1.559,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 3
+      },
+      {
+        "kl_budget": 0.002,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.0018,
+        "speedup_vs_bf16": 1.583,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 3
+      },
+      {
+        "kl_budget": 0.005,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.00478,
+        "speedup_vs_bf16": 1.715,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 2
+      },
+      {
+        "kl_budget": 0.01,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.00962,
+        "speedup_vs_bf16": 1.822,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 1
+      },
+      {
+        "kl_budget": 0.02,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.01682,
+        "speedup_vs_bf16": 1.909,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 0
+      },
+      {
+        "kl_budget": 0.05,
+        "baseline_uniform_kl": 0.34405,
+        "compiled_kl": 0.01682,
+        "speedup_vs_bf16": 1.909,
+        "promoted_count": 17,
+        "total_layers": 17,
+        "bf16_layers": 0
+      }
+    ]
+  },
+  "exp5_router_guardian": {
+    "router_scaling": [
+      {
+        "groups": 8,
+        "total_routed": 256,
+        "mean_overhead_us": 7.08,
+        "prefix_hit_rate_pct": 99.22,
+        "kv_tokens_saved": 763226,
+        "healthy_workers": 6,
+        "evicted_workers": 2
+      },
+      {
+        "groups": 16,
+        "total_routed": 512,
+        "mean_overhead_us": 8.87,
+        "prefix_hit_rate_pct": 99.61,
+        "kv_tokens_saved": 1527818,
+        "healthy_workers": 6,
+        "evicted_workers": 2
+      },
+      {
+        "groups": 32,
+        "total_routed": 1024,
+        "mean_overhead_us": 7.44,
+        "prefix_hit_rate_pct": 99.8,
+        "kv_tokens_saved": 3057002,
+        "healthy_workers": 6,
+        "evicted_workers": 2
+      },
+      {
+        "groups": 64,
+        "total_routed": 2048,
+        "mean_overhead_us": 7.85,
+        "prefix_hit_rate_pct": 99.9,
+        "kv_tokens_saved": 6115370,
+        "healthy_workers": 6,
+        "evicted_workers": 2
+      }
+    ],
+    "guardian_trace": [
+      {
+        "step": 0,
+        "kl": 0.003,
+        "entropy": 1.32,
+        "reward_mean": 0.25,
+        "canary_score": 1.0,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 1,
+        "kl": 0.004,
+        "entropy": 1.28,
+        "reward_mean": 0.25,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 2,
+        "kl": 0.006,
+        "entropy": 1.21,
+        "reward_mean": 0.5,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 3,
+        "kl": 0.008,
+        "entropy": 1.15,
+        "reward_mean": 0.5,
+        "canary_score": 1.0,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 4,
+        "kl": 0.011,
+        "entropy": 1.08,
+        "reward_mean": 0.75,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 5,
+        "kl": 0.014,
+        "entropy": 1.02,
+        "reward_mean": 0.75,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 2e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 6,
+        "kl": 0.038,
+        "entropy": 0.94,
+        "reward_mean": 0.5,
+        "canary_score": 1.0,
+        "status": "THROTTLE",
+        "lr": 1e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 7,
+        "kl": 0.019,
+        "entropy": 0.96,
+        "reward_mean": 0.75,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 1e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 8,
+        "kl": 0.012,
+        "entropy": 0.99,
+        "reward_mean": 0.75,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 1e-06,
+        "rolled_back_to": null
+      },
+      {
+        "step": 9,
+        "kl": 0.115,
+        "entropy": 0.07,
+        "reward_mean": 0.0,
+        "canary_score": 0.0,
+        "status": "ROLLBACK_REQUIRED",
+        "lr": 5e-07,
+        "rolled_back_to": 8
+      },
+      {
+        "step": 10,
+        "kl": 0.01,
+        "entropy": 0.98,
+        "reward_mean": 0.75,
+        "canary_score": null,
+        "status": "HEALTHY",
+        "lr": 5e-07,
+        "rolled_back_to": null
+      },
+      {
+        "step": 11,
+        "kl": 0.009,
+        "entropy": 0.97,
+        "reward_mean": 1.0,
+        "canary_score": null,
+        "status": "WARNING",
+        "lr": 5e-07,
+        "rolled_back_to": null
+      }
+    ],
+    "rollback_targets": [
+      8
+    ]
+  }
+}

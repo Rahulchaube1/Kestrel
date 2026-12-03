@@ -10,6 +10,7 @@
   <a href="https://github.com/Rahulchaube1/Kestrel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rahulchaube1/Kestrel/ci.yml?branch=main&style=flat-square&label=CI&color=111111&labelColor=262626" alt="CI" /></a>
   <a href="https://github.com/Rahulchaube1/Kestrel/releases"><img src="https://img.shields.io/github/v/release/Rahulchaube1/Kestrel?style=flat-square&label=Release&color=111111&labelColor=262626" alt="Release" /></a>
   <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb"><img src="https://img.shields.io/badge/Colab-60s_Quickstart-111111?style=flat-square&labelColor=262626" alt="Open in Colab" /></a>
+  <a href="paper/Kestrel_IEEE_Paper.pdf"><img src="https://img.shields.io/badge/Paper-IEEE_PDF-111111?style=flat-square&labelColor=262626" alt="IEEE Research Paper PDF" /></a>
   <a href="https://rahulchaube1.github.io/Kestrel/"><img src="https://img.shields.io/badge/Docs-Interactive_Site-111111?style=flat-square&labelColor=262626" alt="Interactive Site" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-111111?style=flat-square&labelColor=262626" alt="License: Apache 2.0" /></a>
   <img src="https://img.shields.io/badge/Binary-5.1_MB_Rust-111111?style=flat-square&labelColor=262626" alt="5.1 MB Rust Binary" />
@@ -18,11 +19,11 @@
 
 <p align="center">
   <a href="https://rahulchaube1.github.io/Kestrel/">Interactive Docs</a> &nbsp;·&nbsp;
-  <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_quickstart.ipynb">Open in Colab</a> &nbsp;·&nbsp;
+  <a href="paper/Kestrel_IEEE_Paper.pdf">IEEE Paper (PDF)</a> &nbsp;·&nbsp;
+  <a href="https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_agentic_rl_research_study.ipynb">Colab Research Study</a> &nbsp;·&nbsp;
   <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
   <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
-  <a href="#integrations">Integrations</a> &nbsp;·&nbsp;
   <a href="docs/PUBLISHING.md">Distribution</a>
 </p>
 
@@ -289,11 +290,24 @@ Kestrel/
 │   └── integrations/         # Drop-in hooks for TRL, Halo/FSDP2, Unsloth, SGLang & vLLM
 ├── editors/vscode/           # VS Code Marketplace & Open VSX extension (`kestrel-rl.vsix`)
 ├── packaging/homebrew/       # Homebrew formula (`kestrel.rb`)
+├── notebooks/                # Google Colab 60s Quickstart & full IEEE Research Study notebook
+├── paper/                    # IEEE two-column research paper (PDF, LaTeX, DOCX), figures & raw JSON results
 ├── docs/PUBLISHING.md        # Multi-registry release workflow (PyPI, crates.io, VSCE, Open VSX, GHCR)
 ├── examples/                 # 6 runnable examples including full-stack live proof
 ├── benchmarks/               # 3 reproducible benchmark suites
 └── tests/                    # Rust + Python + Linux kernel E2E test suite
 ```
+
+---
+
+## Research Paper & Reproducible Google Colab Study
+
+The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training*** (IEEE conference format, Times New Roman, 7 pages) — is included in this repository alongside a self-contained Google Colab project that reproduces every table and figure live:
+
+- **Paper (PDF):** [paper/Kestrel_IEEE_Paper.pdf](paper/Kestrel_IEEE_Paper.pdf) · [Web Mirror](https://rahulchaube1.github.io/Kestrel/Kestrel_IEEE_Paper.pdf)
+- **Editable Manuscript:** [paper/kestrel_ieee.tex](paper/kestrel_ieee.tex) (IEEEtran LaTeX + BibTeX) · [paper/Kestrel_IEEE_Paper.docx](paper/Kestrel_IEEE_Paper.docx) (Word)
+- **Google Colab Study:** [Run All 5 Experiments in Google Colab](https://colab.research.google.com/github/Rahulchaube1/Kestrel/blob/main/notebooks/kestrel_agentic_rl_research_study.ipynb) (`notebooks/kestrel_agentic_rl_research_study.ipynb`)
+- **Artifact Scripts & Raw Data:** [paper/run_experiments.py](paper/run_experiments.py) · [paper/generate_figures.py](paper/generate_figures.py) · [paper/results/experiment_results.json](paper/results/experiment_results.json)
 
 ---
 
@@ -312,11 +326,11 @@ Kestrel/
 - **Distribution:** See [docs/PUBLISHING.md](docs/PUBLISHING.md) for automated PyPI, crates.io, VS Code Marketplace, Open VSX, Homebrew, and GHCR publishing.
 
 ```bibtex
-@software{kestrel_rl_2026,
-  title  = {Kestrel: An Ultra-Lightweight Rust and Python Runtime for Agentic Post-Training},
-  author = {Chaube, Rahul and Kestrel Contributors},
-  year   = {2026},
-  url    = {https://github.com/Rahulchaube1/Kestrel}
+@article{chaube2026kestrel,
+  title   = {Kestrel: A Lightweight Rust and Python Execution, Sandboxing, and Safety Runtime for Agentic Post-Training},
+  author  = {Chaube, Rahul},
+  year    = {2026},
+  url     = {https://github.com/Rahulchaube1/Kestrel}
 }
 ```
 

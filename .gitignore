@@ -24,3 +24,14 @@ kestrel_report*.json
 .DS_Store
 .vscode/
 .idea/
+
+# LaTeX build intermediates (keep paper/Kestrel_IEEE_Paper.pdf tracked)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/kestrel_ieee.pdf
+
