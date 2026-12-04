@@ -73,7 +73,8 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_preflight(args: argparse.Namespace) -> int:
-    console.print("[bold cyan]Running Kestrel Zero-Collapse Pre-Flight Audit...[/bold cyan]")
+    if not args.json:
+        console.print("[bold cyan]Running Kestrel Zero-Collapse Pre-Flight Audit...[/bold cyan]")
     report = run_preflight(
         template_preset=args.template,
         target_precision=PrecisionFormat(args.precision),
