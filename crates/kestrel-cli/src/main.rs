@@ -8,21 +8,23 @@
 
 use anyhow::{Context, Result};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
 use kestrel_profiler::{BottleneckProfiler, ProfilerConfig};
 use kestrel_protocol::{
-    DaemonTelemetry, ExecRequest, ForkBatchRequest, GuardianStepReport, IsolationPolicy,
-    PrepareSnapshotRequest, RegisterWorkerRequest, RouteSessionRequest, SandboxFileReadRequest,
-    SandboxFileWriteRequest, StageSample, StragglerPolicy, TreeBranchRequest,
+    BatchExecRequest, DaemonTelemetry, DestroyBatchRequest, DestroyBatchResponse, ExecRequest,
+    ForkBatchRequest, GuardianStepReport, IsolationPolicy, PrepareSnapshotRequest,
+    RegisterWorkerRequest, RouteSessionRequest, SandboxFileReadRequest, SandboxFileWriteRequest,
+    StageSample, StragglerPolicy, TreeBranchRequest,
 };
 use kestrel_router::SessionRouter;
 use kestrel_sandbox::SandboxEngine;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,8 +51,12 @@ enum Commands {
     Daemon {
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
+        /// TCP port for HTTP API & Mission Control dashboard (set 0 to disable TCP when --unix-socket is given)
         #[arg(long, default_value_t = 7890)]
         port: u16,
+        /// Optional Unix Domain Socket path for zero-TCP-overhead local IPC (Linux/macOS)
+        #[arg(long)]
+        unix_socket: Option<PathBuf>,
         #[arg(long)]
         data_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 15_000)]
@@ -125,6 +131,12 @@ struct ReportProgressPayload {
     partial_reward: Option<f64>,
 }
 
+#[derive(Deserialize, Default)]
+struct WorkerErrorPayload {
+    #[serde(default)]
+    cooldown_ms: Option<u64>,
+}
+
 fn main() -> Result<()> {
     // CRITICAL: Check internal `__ns-worker` mode BEFORE starting any multi-threaded Tokio runtime!
     // Linux requires a single-threaded process to call `unshare(CLONE_NEWUSER)`.
@@ -163,9 +175,19 @@ async fn async_main(cli: Cli) -> Result<()> {
         Commands::Daemon {
             host,
             port,
+            unix_socket,
             data_dir,
             worker_heartbeat_timeout_ms,
-        } => run_daemon(host, port, data_dir, worker_heartbeat_timeout_ms).await,
+        } => {
+            run_daemon(
+                host,
+                port,
+                unix_socket,
+                data_dir,
+                worker_heartbeat_timeout_ms,
+            )
+            .await
+        }
         Commands::BenchSandbox {
             files,
             forks,
@@ -176,9 +198,31 @@ async fn async_main(cli: Cli) -> Result<()> {
     }
 }
 
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
 async fn run_daemon(
     host: String,
     port: u16,
+    unix_socket: Option<PathBuf>,
     data_dir: Option<PathBuf>,
     heartbeat_timeout_ms: u64,
 ) -> Result<()> {
@@ -208,6 +252,7 @@ async fn run_daemon(
 
     let app = Router::new()
         .route("/", get(serve_dashboard))
+        .route("/metrics", get(prometheus_metrics))
         .route("/v1/health", get(health))
         .route("/v1/telemetry", get(telemetry))
         // Snapshots & CoW Sandboxes
@@ -215,6 +260,8 @@ async fn run_daemon(
         .route("/v1/sandboxes", get(list_sandboxes))
         .route("/v1/sandboxes/fork", post(fork_sandboxes))
         .route("/v1/sandboxes/branch", post(branch_sandboxes))
+        .route("/v1/sandboxes/exec_batch", post(exec_sandbox_batch))
+        .route("/v1/sandboxes/destroy_batch", post(destroy_sandbox_batch))
         .route("/v1/sandboxes/:id/exec", post(exec_sandbox))
         .route("/v1/sandboxes/:id/write", post(write_sandbox_file))
         .route("/v1/sandboxes/:id/read", post(read_sandbox_file))
@@ -225,9 +272,11 @@ async fn run_daemon(
         .route("/v1/profiler/samples", post(record_samples))
         .route("/v1/profiler/report", get(profiler_report))
         .route("/v1/profiler/reset", post(profiler_reset))
-        // Zero-GIL Router & Straggler Killer
+        // Zero-GIL Router, Circuit Breaker & Straggler Killer
         .route("/v1/router/workers", post(register_worker).get(list_workers))
         .route("/v1/router/workers/:id/heartbeat", post(worker_heartbeat))
+        .route("/v1/router/workers/:id/drain", post(worker_drain))
+        .route("/v1/router/workers/:id/error", post(worker_error))
         .route("/v1/router/workers/:id/evict", post(worker_evict))
         .route("/v1/router/route", post(route_session))
         .route("/v1/router/complete", post(complete_session))
@@ -241,6 +290,64 @@ async fn run_daemon(
         .route("/v1/guardian/history", get(get_guardian_history))
         .layer(CorsLayer::permissive())
         .with_state(state);
+
+    #[cfg(unix)]
+    if let Some(sock_path) = unix_socket {
+        if let Some(parent) = sock_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if sock_path.exists() {
+            let _ = std::fs::remove_file(&sock_path);
+        }
+        let uds = tokio::net::UnixListener::bind(&sock_path)
+            .with_context(|| format!("bind unix socket {}", sock_path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+        }
+
+        if port == 0 {
+            info!(
+                "Kestrel v{} daemon listening on unix://{} (sandbox_backend={:?})",
+                env!("CARGO_PKG_VERSION"),
+                sock_path.display(),
+                backend
+            );
+            let res = serve_unix(uds, app).await;
+            let _ = std::fs::remove_file(&sock_path);
+            res?;
+            return Ok(());
+        }
+
+        let addr: SocketAddr = format!("{}:{}", host, port)
+            .parse()
+            .context("invalid bind address")?;
+        let tcp = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("bind {}", addr))?;
+        info!(
+            "Kestrel v{} daemon listening on http://{} AND unix://{} (sandbox_backend={:?})",
+            env!("CARGO_PKG_VERSION"),
+            addr,
+            sock_path.display(),
+            backend
+        );
+        let uds_app = app.clone();
+        let uds_task = tokio::spawn(async move {
+            let _ = serve_unix(uds, uds_app).await;
+        });
+        let tcp_res = axum::serve(tcp, app)
+            .with_graceful_shutdown(shutdown_signal())
+            .await;
+        let _ = uds_task.await;
+        let _ = std::fs::remove_file(&sock_path);
+        tcp_res?;
+        return Ok(());
+    }
+
+    #[cfg(not(unix))]
+    let _ = unix_socket;
 
     let addr: SocketAddr = format!("{}:{}", host, port)
         .parse()
@@ -256,12 +363,140 @@ async fn run_daemon(
         backend,
         addr
     );
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn serve_unix(uds: tokio::net::UnixListener, app: Router) -> Result<()> {
+    use hyper::server::conn::http1;
+    use hyper_util::rt::TokioIo;
+    use tower::Service;
+
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => break,
+            accept = uds.accept() => {
+                let (stream, _) = match accept {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        warn!("kestrel unix accept error: {}", e);
+                        continue;
+                    }
+                };
+                let tower_svc = app.clone();
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let hyper_svc = hyper::service::service_fn(
+                        move |req: hyper::Request<hyper::body::Incoming>| {
+                            let mut svc = tower_svc.clone();
+                            async move { svc.call(req.map(axum::body::Body::new)).await }
+                        },
+                    );
+                    if let Err(e) = http1::Builder::new()
+                        .keep_alive(true)
+                        .serve_connection(io, hyper_svc)
+                        .await
+                    {
+                        tracing::debug!("kestrel unix connection closed: {}", e);
+                    }
+                });
+            }
+        }
+    }
     Ok(())
 }
 
 async fn serve_dashboard() -> Html<&'static str> {
     Html(DASHBOARD_HTML)
+}
+
+async fn prometheus_metrics(State(st): State<Arc<AppState>>) -> impl IntoResponse {
+    let (total_forks, total_tree_branches, mean_fork_ms) = st.sandbox.metrics();
+    let prof = st.profiler.report();
+    let router = st.router.stats();
+    let latest_guard = st.guardian_history.read().last().cloned();
+
+    let mut out = String::with_capacity(2048);
+    let _ = writeln!(out, "# HELP kestrel_uptime_seconds Kestrel daemon uptime in seconds.");
+    let _ = writeln!(out, "# TYPE kestrel_uptime_seconds gauge");
+    let _ = writeln!(out, "kestrel_uptime_seconds {}", st.started_at.elapsed().as_secs());
+
+    let _ = writeln!(out, "# HELP kestrel_snapshots_total Immutable snapshots cached in store.");
+    let _ = writeln!(out, "# TYPE kestrel_snapshots_total gauge");
+    let _ = writeln!(out, "kestrel_snapshots_total {}", st.sandbox.snapshots_count());
+
+    let _ = writeln!(out, "# HELP kestrel_active_sandboxes Currently active CoW sandboxes.");
+    let _ = writeln!(out, "# TYPE kestrel_active_sandboxes gauge");
+    let _ = writeln!(out, "kestrel_active_sandboxes {}", st.sandbox.active_sandboxes_count());
+
+    let _ = writeln!(out, "# HELP kestrel_forks_total Cumulative CoW sandbox forks created.");
+    let _ = writeln!(out, "# TYPE kestrel_forks_total counter");
+    let _ = writeln!(out, "kestrel_forks_total {}", total_forks);
+
+    let _ = writeln!(out, "# HELP kestrel_tree_branches_total Cumulative mid-turn FS+KV tree branches.");
+    let _ = writeln!(out, "# TYPE kestrel_tree_branches_total counter");
+    let _ = writeln!(out, "kestrel_tree_branches_total {}", total_tree_branches);
+
+    let _ = writeln!(out, "# HELP kestrel_fork_latency_mean_ms Rolling mean CoW fork latency in milliseconds.");
+    let _ = writeln!(out, "# TYPE kestrel_fork_latency_mean_ms gauge");
+    let _ = writeln!(out, "kestrel_fork_latency_mean_ms {:.4}", mean_fork_ms);
+
+    let _ = writeln!(out, "# HELP kestrel_router_workers_total Total registered inference workers.");
+    let _ = writeln!(out, "# TYPE kestrel_router_workers_total gauge");
+    let _ = writeln!(out, "kestrel_router_workers_total {}", router.total_workers);
+    let _ = writeln!(out, "kestrel_router_workers_healthy {}", router.healthy_workers);
+    let _ = writeln!(out, "kestrel_router_workers_draining {}", router.draining_workers);
+    let _ = writeln!(out, "kestrel_router_workers_evicted {}", router.evicted_workers);
+
+    let _ = writeln!(out, "# HELP kestrel_router_sessions_total Cumulative sessions routed.");
+    let _ = writeln!(out, "# TYPE kestrel_router_sessions_total counter");
+    let _ = writeln!(out, "kestrel_router_sessions_total {}", router.total_routed);
+    let _ = writeln!(out, "kestrel_router_prefix_hit_rate {:.6}", router.prefix_hit_rate);
+    let _ = writeln!(out, "kestrel_router_kv_tokens_saved_total {}", router.estimated_kv_tokens_saved);
+    let _ = writeln!(out, "kestrel_router_spot_failovers_total {}", router.spot_failovers);
+    let _ = writeln!(out, "kestrel_router_circuit_breakers_tripped_total {}", router.circuit_breakers_tripped);
+    let _ = writeln!(out, "kestrel_router_stragglers_cut_total {}", router.stragglers_cut);
+    let _ = writeln!(out, "kestrel_router_overhead_mean_us {:.3}", router.mean_router_overhead_us);
+
+    let _ = writeln!(out, "# HELP kestrel_profiler_gpu_efficiency_pct Estimated GPU active efficiency percentage.");
+    let _ = writeln!(out, "# TYPE kestrel_profiler_gpu_efficiency_pct gauge");
+    let _ = writeln!(
+        out,
+        "kestrel_profiler_gpu_efficiency_pct {:.3}",
+        prof.gpu_utilization_efficiency_pct
+    );
+
+    let _ = writeln!(out, "# HELP kestrel_profiler_stage_p50_ms Stage p50 latency in milliseconds.");
+    let _ = writeln!(out, "# TYPE kestrel_profiler_stage_p50_ms gauge");
+    for s in &prof.stages {
+        let label = format!("{:?}", s.stage).to_lowercase();
+        let _ = writeln!(out, "kestrel_profiler_stage_p50_ms{{stage=\"{}\"}} {:.4}", label, s.p50_ms);
+        let _ = writeln!(out, "kestrel_profiler_stage_p95_ms{{stage=\"{}\"}} {:.4}", label, s.p95_ms);
+        let _ = writeln!(out, "kestrel_profiler_stage_share_pct{{stage=\"{}\"}} {:.3}", label, s.share_pct);
+    }
+
+    if let Some(g) = latest_guard {
+        let _ = writeln!(out, "# HELP kestrel_guardian_kl_train_rollout Latest step Schulman k3 KL divergence.");
+        let _ = writeln!(out, "# TYPE kestrel_guardian_kl_train_rollout gauge");
+        let _ = writeln!(out, "kestrel_guardian_step {}", g.step);
+        let _ = writeln!(out, "kestrel_guardian_kl_train_rollout {:.6}", g.kl_train_rollout);
+        let _ = writeln!(out, "kestrel_guardian_entropy {:.6}", g.entropy);
+        let _ = writeln!(out, "kestrel_guardian_reward_mean {:.6}", g.reward_mean);
+        let _ = writeln!(out, "kestrel_guardian_reward_std {:.6}", g.reward_std);
+        if let Some(c) = g.canary_score {
+            let _ = writeln!(out, "kestrel_guardian_canary_score {:.6}", c);
+        }
+    }
+
+    (
+        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        out,
+    )
 }
 
 async fn health(State(st): State<Arc<AppState>>) -> impl IntoResponse {
@@ -327,6 +562,26 @@ async fn branch_sandboxes(
 ) -> impl IntoResponse {
     match st.sandbox.tree_branch(&req).await {
         Ok(resp) => Ok(Json(resp)),
+        Err(e) => Err(api_err(StatusCode::BAD_REQUEST, e)),
+    }
+}
+
+async fn exec_sandbox_batch(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<BatchExecRequest>,
+) -> impl IntoResponse {
+    match st.sandbox.exec_batch(&req.items).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(e) => Err(api_err(StatusCode::BAD_REQUEST, e)),
+    }
+}
+
+async fn destroy_sandbox_batch(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<DestroyBatchRequest>,
+) -> impl IntoResponse {
+    match st.sandbox.destroy_batch(&req.sandbox_ids).await {
+        Ok(destroyed) => Ok(Json(DestroyBatchResponse { destroyed })),
         Err(e) => Err(api_err(StatusCode::BAD_REQUEST, e)),
     }
 }
@@ -426,6 +681,28 @@ async fn worker_heartbeat(
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     match st.router.heartbeat(&id) {
+        Ok(w) => Ok(Json(w)),
+        Err(e) => Err(api_err(StatusCode::NOT_FOUND, e)),
+    }
+}
+
+async fn worker_drain(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match st.router.drain_worker(&id) {
+        Ok(w) => Ok(Json(w)),
+        Err(e) => Err(api_err(StatusCode::NOT_FOUND, e)),
+    }
+}
+
+async fn worker_error(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    payload: Option<Json<WorkerErrorPayload>>,
+) -> impl IntoResponse {
+    let cooldown = payload.and_then(|p| p.0.cooldown_ms);
+    match st.router.report_worker_error(&id, cooldown) {
         Ok(w) => Ok(Json(w)),
         Err(e) => Err(api_err(StatusCode::NOT_FOUND, e)),
     }

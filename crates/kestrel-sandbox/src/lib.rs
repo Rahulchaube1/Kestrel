@@ -510,6 +510,38 @@ impl SandboxEngine {
         }
     }
 
+    pub async fn exec_batch(
+        &self,
+        items: &[kestrel_protocol::BatchExecItem],
+    ) -> Result<kestrel_protocol::BatchExecResponse> {
+        let t0 = Instant::now();
+        let n = items.len();
+        if n == 0 {
+            return Ok(kestrel_protocol::BatchExecResponse {
+                results: Vec::new(),
+                wall_ms: 0.0,
+                sequential_equiv_ms: 0.0,
+            });
+        }
+
+        // Fan out all commands concurrently over the persistent multiplexed ns-worker (or async fallback)
+        // while preserving deterministic input ordering.
+        let mut futs = Vec::with_capacity(n);
+        for item in items {
+            futs.push(self.exec(&item.sandbox_id, &item.request));
+        }
+
+        // Poll all futures concurrently without adding external crate dependencies.
+        let results = join_all_results(futs).await?;
+        let sequential_equiv_ms: f64 = results.iter().map(|r| r.duration_ms).sum();
+        let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok(kestrel_protocol::BatchExecResponse {
+            results,
+            wall_ms,
+            sequential_equiv_ms,
+        })
+    }
+
     pub async fn destroy(&self, sandbox_id: &str) -> Result<()> {
         self.sandboxes.write().remove(sandbox_id);
         match &self.backend {
@@ -524,4 +556,49 @@ impl SandboxEngine {
         }
         Ok(())
     }
+
+    pub async fn destroy_batch(&self, sandbox_ids: &[String]) -> Result<usize> {
+        let mut destroyed = 0usize;
+        for sid in sandbox_ids {
+            if self.destroy(sid).await.is_ok() {
+                destroyed += 1;
+            }
+        }
+        Ok(destroyed)
+    }
+}
+
+/// Zero-dependency order-preserving concurrent future join helper using std::future::poll_fn.
+async fn join_all_results<F, T>(futs: Vec<F>) -> Result<Vec<T>>
+where
+    F: std::future::Future<Output = Result<T>>,
+{
+    let mut pinned: Vec<std::pin::Pin<Box<F>>> = futs.into_iter().map(Box::pin).collect();
+    let mut slots: Vec<Option<T>> = (0..pinned.len()).map(|_| None).collect();
+    let mut remaining = pinned.len();
+
+    std::future::poll_fn(|cx| {
+        for i in 0..pinned.len() {
+            if slots[i].is_some() {
+                continue;
+            }
+            match pinned[i].as_mut().poll(cx) {
+                std::task::Poll::Ready(Ok(val)) => {
+                    slots[i] = Some(val);
+                    remaining -= 1;
+                }
+                std::task::Poll::Ready(Err(e)) => {
+                    return std::task::Poll::Ready(Err(e));
+                }
+                std::task::Poll::Pending => {}
+            }
+        }
+        if remaining == 0 {
+            let out: Vec<T> = slots.drain(..).map(|opt| opt.unwrap()).collect();
+            std::task::Poll::Ready(Ok(out))
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await
 }

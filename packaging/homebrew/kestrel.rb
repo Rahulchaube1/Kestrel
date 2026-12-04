@@ -1,7 +1,7 @@
 class Kestrel < Formula
   desc "Ultra-lightweight Rust runtime for Agentic Post-Training (CoW Sandboxes, Zero-Collapse Shield, Zero-GIL Router)"
   homepage "https://github.com/Rahulchaube1/Kestrel"
-  url "https://github.com/Rahulchaube1/Kestrel/archive/refs/tags/v0.1.0.tar.gz"
+  url "https://github.com/Rahulchaube1/Kestrel/archive/refs/tags/v0.2.0.tar.gz"
   license "Apache-2.0"
   head "https://github.com/Rahulchaube1/Kestrel.git", branch: "main"
 

@@ -9,6 +9,6 @@ keywords = ["profiler", "rl", "llm", "performance", "post-training"]
 categories = ["development-tools::profiling", "science"]
 
 [dependencies]
-kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
+kestrel-protocol = { version = "0.2.0", path = "../kestrel-protocol" }
 parking_lot = { workspace = true }
 serde = { workspace = true }

@@ -51,6 +51,10 @@ struct GroupTracker {
     sessions: HashMap<String, GroupSessionState>,
 }
 
+const MAX_STORED_CHECKPOINTS: usize = 2_000;
+const CIRCUIT_BREAKER_ERROR_THRESHOLD: u32 = 3;
+const DEFAULT_CIRCUIT_COOLDOWN_MS: u64 = 15_000;
+
 struct RouterInner {
     workers: HashMap<String, WorkerNode>,
     radix: PrefixRadixTree,
@@ -62,6 +66,7 @@ struct RouterInner {
     total_prefix_hits: u64,
     estimated_kv_tokens_saved: u64,
     spot_failovers: u64,
+    circuit_breakers_tripped: u64,
     stragglers_cut: u64,
     cumulative_router_us: u64,
     heartbeat_timeout_ms: u64,
@@ -84,6 +89,7 @@ impl SessionRouter {
                 total_prefix_hits: 0,
                 estimated_kv_tokens_saved: 0,
                 spot_failovers: 0,
+                circuit_breakers_tripped: 0,
                 stragglers_cut: 0,
                 cumulative_router_us: 0,
                 heartbeat_timeout_ms: heartbeat_timeout_ms.max(1_000),
@@ -107,6 +113,8 @@ impl SessionRouter {
             prefix_hits: 0,
             failovers: 0,
             avg_latency_ms: 0.0,
+            consecutive_errors: 0,
+            circuit_open_until_ms: None,
         };
         inner.workers.insert(req.worker_id, node.clone());
         node
@@ -119,10 +127,54 @@ impl SessionRouter {
             .get_mut(worker_id)
             .ok_or_else(|| anyhow::anyhow!("worker not found: {}", worker_id))?;
         w.last_heartbeat_ms = now_ms();
+        w.consecutive_errors = 0;
+        w.circuit_open_until_ms = None;
         if w.status == WorkerStatus::Evicted {
             w.status = WorkerStatus::Healthy;
         }
         Ok(w.clone())
+    }
+
+    /// Put a worker into `Draining` mode: in-flight requests finish cleanly while new traffic is diverted.
+    pub fn drain_worker(&self, worker_id: &str) -> Result<WorkerNode> {
+        let mut inner = self.inner.write();
+        let w = inner
+            .workers
+            .get_mut(worker_id)
+            .ok_or_else(|| anyhow::anyhow!("worker not found: {}", worker_id))?;
+        w.status = WorkerStatus::Draining;
+        let out = w.clone();
+        inner.radix.evict_worker(worker_id);
+        Ok(out)
+    }
+
+    /// Report a worker request failure; trips a temporary anti-cascade circuit breaker after repeated errors.
+    pub fn report_worker_error(
+        &self,
+        worker_id: &str,
+        cooldown_ms: Option<u64>,
+    ) -> Result<WorkerNode> {
+        let mut inner = self.inner.write();
+        let now = now_ms();
+        let mut tripped = false;
+        let out = {
+            let w = inner
+                .workers
+                .get_mut(worker_id)
+                .ok_or_else(|| anyhow::anyhow!("worker not found: {}", worker_id))?;
+            w.consecutive_errors = w.consecutive_errors.saturating_add(1);
+            w.failovers = w.failovers.saturating_add(1);
+            if w.consecutive_errors >= CIRCUIT_BREAKER_ERROR_THRESHOLD {
+                let cd = cooldown_ms.unwrap_or(DEFAULT_CIRCUIT_COOLDOWN_MS).max(50);
+                w.circuit_open_until_ms = Some(now.saturating_add(cd));
+                tripped = true;
+            }
+            w.clone()
+        };
+        if tripped {
+            inner.circuit_breakers_tripped = inner.circuit_breakers_tripped.saturating_add(1);
+        }
+        Ok(out)
     }
 
     /// Evict a preempted or failed spot worker and transparently mark in-flight sessions for failover.
@@ -173,14 +225,36 @@ impl SessionRouter {
     /// Route an agent rollout session using Radix Prefix-Tree KV affinity + load-aware tie breaking.
     pub fn route_session(&self, req: &RouteSessionRequest) -> Result<RouteSessionDecision> {
         let t0 = Instant::now();
+        let now = now_ms();
         let mut inner = self.inner.write();
 
-        let healthy_ids: HashSet<String> = inner
+        // Auto-recover workers whose circuit breaker cooldown has elapsed (half-open probe).
+        for w in inner.workers.values_mut() {
+            if let Some(until) = w.circuit_open_until_ms {
+                if now >= until {
+                    w.circuit_open_until_ms = None;
+                    w.consecutive_errors = 0;
+                }
+            }
+        }
+
+        // Prefer healthy workers with closed circuit breakers; fall back to any healthy worker
+        // if ALL workers are tripped (prevents global cascading blackout).
+        let mut healthy_ids: HashSet<String> = inner
             .workers
             .values()
-            .filter(|w| w.status == WorkerStatus::Healthy)
+            .filter(|w| w.status == WorkerStatus::Healthy && w.circuit_open_until_ms.is_none())
             .map(|w| w.worker_id.clone())
             .collect();
+
+        if healthy_ids.is_empty() {
+            healthy_ids = inner
+                .workers
+                .values()
+                .filter(|w| w.status == WorkerStatus::Healthy)
+                .map(|w| w.worker_id.clone())
+                .collect();
+        }
 
         if healthy_ids.is_empty() {
             anyhow::bail!("no healthy inference workers registered in Kestrel router");
@@ -301,6 +375,7 @@ impl SessionRouter {
         if let Some(wid) = inner.active_sessions.remove(session_id) {
             if let Some(w) = inner.workers.get_mut(&wid) {
                 w.active_requests = w.active_requests.saturating_sub(1);
+                w.consecutive_errors = 0;
                 if w.avg_latency_ms <= 0.0 {
                     w.avg_latency_ms = latency_ms;
                 } else {
@@ -454,6 +529,10 @@ impl SessionRouter {
             }
             inner.stragglers_cut += 1;
             inner.checkpoints.push(ckpt);
+            if inner.checkpoints.len() > MAX_STORED_CHECKPOINTS {
+                let overflow = inner.checkpoints.len() - MAX_STORED_CHECKPOINTS;
+                inner.checkpoints.drain(..overflow);
+            }
             cut_ids.push(sid);
         }
 
@@ -486,6 +565,11 @@ impl SessionRouter {
             .values()
             .filter(|w| w.status == WorkerStatus::Healthy)
             .count();
+        let draining_workers = inner
+            .workers
+            .values()
+            .filter(|w| w.status == WorkerStatus::Draining)
+            .count();
         let evicted_workers = inner
             .workers
             .values()
@@ -504,12 +588,14 @@ impl SessionRouter {
         RouterStats {
             total_workers,
             healthy_workers,
+            draining_workers,
             evicted_workers,
             total_routed: inner.total_routed,
             total_prefix_hits: inner.total_prefix_hits,
             prefix_hit_rate: (hit_rate * 10_000.0).round() / 10_000.0,
             estimated_kv_tokens_saved: inner.estimated_kv_tokens_saved,
             spot_failovers: inner.spot_failovers,
+            circuit_breakers_tripped: inner.circuit_breakers_tripped,
             stragglers_cut: inner.stragglers_cut,
             partial_checkpoints_saved: inner.checkpoints.len(),
             radix_nodes: inner.radix.node_count(),
@@ -635,5 +721,53 @@ mod tests {
         assert_eq!(ckpts.len(), 1);
         assert_eq!(ckpts[0].completed_turns, 2);
         assert_eq!(ckpts[0].sandbox_id.as_deref(), Some("sb_abc"));
+    }
+
+    #[test]
+    fn worker_drain_and_anti_cascade_circuit_breaker() {
+        let router = SessionRouter::new(10_000);
+        for id in ["w1", "w2"] {
+            router.register_worker(RegisterWorkerRequest {
+                worker_id: id.into(),
+                endpoint: format!("http://10.0.0.{}:8000", id),
+                engine: "sglang".into(),
+                max_concurrent: 16,
+                spot_instance: true,
+                tags: vec![],
+            });
+        }
+
+        // Trip circuit breaker on w1 with 3 consecutive errors
+        for _ in 0..3 {
+            router.report_worker_error("w1", Some(60)).unwrap();
+        }
+        assert_eq!(router.stats().circuit_breakers_tripped, 1);
+
+        // Traffic must divert to w2 while w1 breaker is open
+        let d = router
+            .route_session(&RouteSessionRequest {
+                session_id: "cb_s1".into(),
+                prefix_key: vec!["sys".into()],
+                estimated_prefix_tokens: 1024,
+                group_id: None,
+            })
+            .unwrap();
+        assert_eq!(d.worker_id, "w2");
+
+        // Drain w2 cleanly and let w1 cooldown expire -> w1 recovers and takes traffic!
+        let drained = router.drain_worker("w2").unwrap();
+        assert_eq!(drained.status, WorkerStatus::Draining);
+        assert_eq!(router.stats().draining_workers, 1);
+
+        std::thread::sleep(std::time::Duration::from_millis(75));
+        let d2 = router
+            .route_session(&RouteSessionRequest {
+                session_id: "cb_s2".into(),
+                prefix_key: vec!["sys".into()],
+                estimated_prefix_tokens: 1024,
+                group_id: None,
+            })
+            .unwrap();
+        assert_eq!(d2.worker_id, "w1");
     }
 }

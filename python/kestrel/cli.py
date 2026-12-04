@@ -75,7 +75,27 @@ def _cmd_init(args: argparse.Namespace) -> int:
 def _cmd_preflight(args: argparse.Namespace) -> int:
     if not args.json:
         console.print("[bold cyan]Running Kestrel Zero-Collapse Pre-Flight Audit...[/bold cyan]")
+
+    tokenizer = None
+    if args.hf_model:
+        try:
+            from transformers import AutoTokenizer
+        except ImportError:
+            msg = "Install kestrel-rl[torch] (or transformers) to use --hf-model."
+            if args.json:
+                print(json.dumps({"passed": False, "error": msg}))
+            else:
+                console.print(msg, style="red", markup=False)
+            return 2
+        from kestrel.preflight.loss_mask_xray import HFTokenizerAdapter
+
+        tokenizer = HFTokenizerAdapter(
+            AutoTokenizer.from_pretrained(args.hf_model),
+            preset=args.template,
+        )
+
     report = run_preflight(
+        tokenizer=tokenizer,
         template_preset=args.template,
         target_precision=PrecisionFormat(args.precision),
         kl_budget=args.kl_budget,
@@ -182,13 +202,15 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
         "--port",
         str(args.port),
     ]
+    if args.unix_socket:
+        cmd.extend(["--unix-socket", args.unix_socket])
     if args.data_dir:
         cmd.extend(["--data-dir", args.data_dir])
     return subprocess.call(cmd)
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
-    with KestrelClient(base_url=args.url, auto_start=False) as client:
+    with KestrelClient(base_url=args.url, unix_socket=args.unix_socket, auto_start=False) as client:
         data = client.telemetry()
     if args.json:
         print(json.dumps(data, indent=2))
@@ -212,6 +234,12 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_metrics(args: argparse.Namespace) -> int:
+    with KestrelClient(base_url=args.url, unix_socket=args.unix_socket, auto_start=False) as client:
+        print(client.metrics_prometheus(), end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="kestrel-rl",
@@ -225,6 +253,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.set_defaults(func=_cmd_init)
 
     p_pre = sub.add_parser("preflight", help="Run the Zero-Collapse Pre-Flight Audit (<2 min gate)")
+    p_pre.add_argument("--hf-model", default=None, help="Hugging Face AutoTokenizer model ID or local path")
     p_pre.add_argument("--template", default="chatml", choices=["chatml", "qwen3", "llama3", "deepseek"])
     p_pre.add_argument("--precision", default="nvfp4", choices=["nvfp4", "fp8_e4m3", "fp8_e5m2", "int8", "bf16"])
     p_pre.add_argument("--kl-budget", type=float, default=0.005)
@@ -246,13 +275,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_daemon = sub.add_parser("daemon", help="Launch Kestrel Rust runtime daemon & live web dashboard")
     p_daemon.add_argument("--host", default="127.0.0.1")
     p_daemon.add_argument("--port", type=int, default=7890)
+    p_daemon.add_argument("--unix-socket", default=None, help="Optional Unix domain socket path for zero-TCP IPC")
     p_daemon.add_argument("--data-dir", default=None)
     p_daemon.set_defaults(func=_cmd_daemon)
 
     p_st = sub.add_parser("status", help="Inspect live daemon telemetry and bottleneck report")
     p_st.add_argument("--url", default="http://127.0.0.1:7890")
+    p_st.add_argument("--unix-socket", default=None)
     p_st.add_argument("--json", action="store_true")
     p_st.set_defaults(func=_cmd_status)
+
+    p_met = sub.add_parser("metrics", help="Print live Prometheus /metrics exposition text")
+    p_met.add_argument("--url", default="http://127.0.0.1:7890")
+    p_met.add_argument("--unix-socket", default=None)
+    p_met.set_defaults(func=_cmd_metrics)
 
     return p
 

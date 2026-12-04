@@ -242,26 +242,42 @@ with KestrelUnslothHook(max_kl_rollback=0.05) as hook:
     reward_fn = hook.reward_fn(snap)
 ```
 
----
+### 5. `verl` / `OpenRLHF` / `SkyRL` + Frontier TIM Stabilization (TIS, IcePop, DAPO)
 
-## Mission Control & IDE Extension
+```python
+from kestrel import KestrelVerlRewardManager, SandboxEngine, TIMStabilizer
 
-### Embedded Web Dashboard
+with SandboxEngine(use_unix_socket=True) as engine:
+    snap = engine.prepare_snapshot("./repo", hidden_tests_dir="./hidden_tests")
+    reward_mgr = KestrelVerlRewardManager(engine, snap, target_file="solution.py")
+    # Single-roundtrip parallel CoW grading + DAPO dead-group filtering
+    batch = reward_mgr.score_batch(completions, group_size=16)
 
-```bash
-kestrel-rl daemon --host 127.0.0.1 --port 7890
+stabilizer = TIMStabilizer(mode="hybrid", tis_cap=2.0, icepop_low=0.5, icepop_high=2.5)
+tim = stabilizer.stabilize(trainer_logprobs, rollout_logprobs)  # Token/Seq-TIS + IcePop mask
 ```
 
-Open `http://127.0.0.1:7890/` for live 5-stage bottleneck bars, closed-loop Auto-Tuner directives, CoW fork latency, Radix KV cache hit rates, elastic spot worker status, and Guardian step history — embedded directly inside the 5.1 MB Rust binary with zero frontend build dependencies.
+---
+
+## Mission Control, Prometheus & IDE Extension
+
+### Embedded Web Dashboard & Prometheus `/metrics`
+
+```bash
+kestrel-rl daemon --host 127.0.0.1 --port 7890 --unix-socket /tmp/kestrel.sock
+kestrel-rl metrics --url http://127.0.0.1:7890   # or scrape GET /metrics from Prometheus/Grafana
+```
+
+Open `http://127.0.0.1:7890/` for live 5-stage bottleneck bars, closed-loop Auto-Tuner directives, CoW fork latency, Radix KV cache hit rates, elastic spot worker & circuit-breaker status, and Guardian step history — embedded directly inside the **5.3 MB** Rust binary with zero frontend build dependencies.
 
 ### VS Code Marketplace & Open VSX ([`editors/vscode`](editors/vscode))
 
 Compatible with **VS Code, Cursor, Windsurf, VSCodium, and Eclipse Theia**:
 
-- Live Activity Bar telemetry sidebar (`Mission Control & Telemetry`)
-- Status bar indicator (`Kestrel: 0.15ms CoW · GPU 95%`)
-- Embedded Mission Control Webview editor panel
-- Command Palette actions for Pre-Flight Audit, CoW Sandbox Benchmark, Daemon Start/Stop, and `kestrel.yaml` scaffolding
+- Live Activity Bar telemetry sidebar (`Mission Control & Telemetry`) with Router circuit-breaker & Guardian alerts
+- Status bar indicator (`Kestrel: 0.15ms CoW · GPU 95%`) with live `THROTTLE` / `ROLLBACK` highlighting
+- Built-in **`kestrel.yaml` JSON Schema** autocomplete and validation (`schemas/kestrel.schema.json`)
+- Command Palette actions for **Pre-Flight Audit (`--hf-model`)**, **Export Mixed-Precision YAML**, **Inspect Prometheus `/metrics`**, **CoW Sandbox Benchmark**, **Mission Control Webview**, and Daemon Start/Stop
 
 Install the prebuilt `kestrel-rl.vsix` from [GitHub Releases](https://github.com/Rahulchaube1/Kestrel/releases), or package locally:
 
@@ -277,21 +293,21 @@ cd editors/vscode && npx @vscode/vsce package
 Kestrel/
 ├── assets/                   # Brand marks & adaptive dark/light hero + benchmark figures
 ├── crates/
-│   ├── kestrel-protocol/     # Shared wire & telemetry schemas
-│   ├── kestrel-sandbox/      # OverlayFS + Namespaces + Seccomp-BPF + Reflink + Firecracker
+│   ├── kestrel-protocol/     # Shared wire, batch-exec & telemetry schemas
+│   ├── kestrel-sandbox/      # OverlayFS + Namespaces + Seccomp-BPF + macOS APFS clonefile + Firecracker
 │   ├── kestrel-profiler/     # 5-stage sliding-window profiler & closed-loop Auto-Tuner
-│   ├── kestrel-router/       # Zero-GIL Radix Prefix-Tree router, spot failover & straggler killer
-│   └── kestrel-cli/          # Single 5.1 MB binary (`daemon`, `bench-sandbox`, `status`, `__ns-worker`)
+│   ├── kestrel-router/       # Zero-GIL Radix Prefix-Tree router, circuit breaker, spot failover & straggler killer
+│   └── kestrel-cli/          # Single 5.3 MB binary (`daemon` TCP+UDS, `/metrics`, `bench-sandbox`, `status`, `__ns-worker`)
 ├── python/kestrel/
-│   ├── sandbox/              # Sync & Async SandboxEngine SDK
-│   ├── preflight/            # LossMaskXRay, PerLayerMismatchCompiler, RewardHackGuard
-│   ├── guardian/             # LiveGuardian (Schulman k3 KL, entropy, TBDL), BrownfieldCanaryGuard
+│   ├── sandbox/              # Sync & Async SandboxEngine SDK (UDS + single-roundtrip exec_batch)
+│   ├── preflight/            # LossMaskXRay (`--hf-model`), PerLayerMismatchCompiler, RewardHackGuard
+│   ├── guardian/             # LiveGuardian (Schulman k3 KL, rollback), BrownfieldCanaryGuard, TIMStabilizer (TIS/IcePop/DAPO)
 │   ├── loop/                 # StageProfiler, PrefixAwareInferenceClient, AgenticGRPORunner
-│   └── integrations/         # Drop-in hooks for TRL, Halo/FSDP2, Unsloth, SGLang & vLLM
-├── editors/vscode/           # VS Code Marketplace & Open VSX extension (`kestrel-rl.vsix`)
+│   └── integrations/         # Drop-in hooks for TRL, verl, OpenRLHF, SkyRL, Halo/FSDP2, Unsloth, SGLang & vLLM
+├── editors/vscode/           # VS Code Marketplace & Open VSX extension v0.2.0 + kestrel.yaml JSON Schema
 ├── packaging/homebrew/       # Homebrew formula (`kestrel.rb`)
 ├── notebooks/                # Google Colab 60s Quickstart & full IEEE Research Study notebook
-├── paper/                    # IEEE two-column research paper (PDF, LaTeX, DOCX), figures & raw JSON results
+├── paper/                    # IEEE two-column research paper (PDF, LaTeX, DOCX), arXiv bundle & raw JSON results
 ├── docs/PUBLISHING.md        # Multi-registry release workflow (PyPI, crates.io, VSCE, Open VSX, GHCR)
 ├── examples/                 # 6 runnable examples including full-stack live proof
 ├── benchmarks/               # 3 reproducible benchmark suites
@@ -315,8 +331,8 @@ The full systems paper — ***Kestrel: A Lightweight Rust and Python Execution, 
 ## Roadmap
 
 - **v0.1.0 (Released)** — Linux Kernel OverlayFS + Namespaces + Seccomp-BPF (`0.15 ms/fork`), mid-turn tree forking, Loss-Mask X-Ray, Per-Layer FP8/NVFP4 Mismatch Compiler, Live Guardian & Brownfield Canaries, `7.4 µs` Radix Router, 5-stage Auto-Tuner, embedded dashboard, TRL/Halo/Unsloth/SGLang/vLLM hooks, VS Code / Open VSX extension.
-- **v0.2.0** — Multi-node distributed snapshot streaming (OCI/Zstd layer sync) and managed Firecracker microVM pool daemon.
-- **v0.3.0** — Direct PyO3 zero-copy Python bindings, live vLLM/SGLang KV-block eviction hooks, and OpenTelemetry / Prometheus exporter.
+- **v0.2.0 (Released)** — Zero-TCP Unix Domain Socket IPC (`--unix-socket`), single-roundtrip parallel `exec_batch` / `destroy_batch`, macOS Apple Silicon APFS `clonefile(2)` backend, frontier `TIMStabilizer` (Token/Seq-TIS, IcePop/MIS, DAPO dead-group filtering, Score-Centering), `verl` / `OpenRLHF` / `SkyRL` adapters, Prometheus `/metrics`, Router anti-cascade circuit breaker & worker draining, `--hf-model` Pre-Flight CLI, and VS Code / Open VSX `v0.2.0` (`kestrel.yaml` JSON Schema + HF audit + Prometheus inspector).
+- **v0.3.0** — Multi-node OCI/Zstd snapshot layer streaming, managed Firecracker microVM pool daemon, and direct PyO3 zero-copy Python bindings.
 
 ---
 

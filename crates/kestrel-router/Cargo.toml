@@ -10,6 +10,6 @@ categories = ["network-programming", "science"]
 
 [dependencies]
 anyhow = { workspace = true }
-kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
+kestrel-protocol = { version = "0.2.0", path = "../kestrel-protocol" }
 parking_lot = { workspace = true }
 serde = { workspace = true }

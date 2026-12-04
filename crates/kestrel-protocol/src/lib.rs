@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 pub enum SandboxBackendKind {
     /// Native Linux kernel OverlayFS inside unprivileged user + mount namespaces.
     OverlayFsKernel,
-    /// Filesystem reflink (`FICLONE`) CoW snapshots (Btrfs/XFS/APFS).
+    /// Native macOS Apple Silicon APFS zero-copy directory `clonefile(2)` CoW snapshots.
+    ApfsClonefile,
+    /// Filesystem reflink (`FICLONE`) CoW snapshots (Btrfs/XFS).
     ReflinkCow,
     /// Portable hardlink CoW fallback for restricted environments.
     HardlinkCow,
@@ -206,6 +208,39 @@ pub struct ExecResult {
     pub hidden_tests_readonly: bool,
 }
 
+/// One execution item inside a parallel `exec_batch` request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchExecItem {
+    pub sandbox_id: String,
+    #[serde(flatten)]
+    pub request: ExecRequest,
+}
+
+/// Execute multiple sandbox commands concurrently in a single daemon roundtrip.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchExecRequest {
+    pub items: Vec<BatchExecItem>,
+}
+
+/// Parallel batch execution response preserving input item order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchExecResponse {
+    pub results: Vec<ExecResult>,
+    pub wall_ms: f64,
+    pub sequential_equiv_ms: f64,
+}
+
+/// Destroy multiple sandboxes in a single daemon roundtrip.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DestroyBatchRequest {
+    pub sandbox_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DestroyBatchResponse {
+    pub destroyed: usize,
+}
+
 /// Request to write or read a single file inside an active sandbox workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SandboxFileWriteRequest {
@@ -376,6 +411,10 @@ pub struct WorkerNode {
     pub prefix_hits: u64,
     pub failovers: u64,
     pub avg_latency_ms: f64,
+    #[serde(default)]
+    pub consecutive_errors: u32,
+    #[serde(default)]
+    pub circuit_open_until_ms: Option<u64>,
 }
 
 /// Routing request with prefix-tree KV affinity key.
@@ -462,12 +501,16 @@ pub struct PartialCheckpoint {
 pub struct RouterStats {
     pub total_workers: usize,
     pub healthy_workers: usize,
+    #[serde(default)]
+    pub draining_workers: usize,
     pub evicted_workers: usize,
     pub total_routed: u64,
     pub total_prefix_hits: u64,
     pub prefix_hit_rate: f64,
     pub estimated_kv_tokens_saved: u64,
     pub spot_failovers: u64,
+    #[serde(default)]
+    pub circuit_breakers_tripped: u64,
     pub stragglers_cut: u64,
     pub partial_checkpoints_saved: usize,
     pub radix_nodes: usize,

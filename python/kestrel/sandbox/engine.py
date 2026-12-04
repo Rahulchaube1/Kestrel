@@ -212,9 +212,51 @@ class SandboxGroup:
     def __iter__(self):
         return iter(self.sandboxes)
 
+    def exec_batch(
+        self,
+        command: str | list[str],
+        *,
+        timeout_ms: int | None = None,
+        mount_hidden_tests: bool = False,
+    ) -> list[ExecResult]:
+        """Run a command (or per-sandbox command list) concurrently across the entire group."""
+        if not self.sandboxes:
+            return []
+        cmds = [command] * len(self.sandboxes) if isinstance(command, str) else list(command)
+        if len(cmds) != len(self.sandboxes):
+            raise ValueError(
+                f"Expected {len(self.sandboxes)} commands for group, got {len(cmds)}"
+            )
+        items: list[dict[str, Any]] = []
+        for sb, cmd in zip(self.sandboxes, cmds, strict=True):
+            item: dict[str, Any] = {
+                "sandbox_id": sb.sandbox_id,
+                "command": cmd,
+                "mount_hidden_tests": mount_hidden_tests,
+            }
+            if timeout_ms is not None:
+                item["timeout_ms"] = timeout_ms
+            items.append(item)
+        resp = self.sandboxes[0]._client.exec_batch(items)
+        return [ExecResult(**r) for r in resp["results"]]
+
+    def evaluate_hidden_batch(
+        self,
+        command: str | list[str],
+        *,
+        timeout_ms: int | None = None,
+    ) -> list[ExecResult]:
+        """Grade every rollout in the group concurrently with kernel MS_RDONLY hidden tests."""
+        return self.exec_batch(command, timeout_ms=timeout_ms, mount_hidden_tests=True)
+
     def destroy_all(self) -> None:
-        for sb in self.sandboxes:
-            sb.destroy()
+        if not self.sandboxes:
+            return
+        ids = [sb.sandbox_id for sb in self.sandboxes if not sb._destroyed]
+        if ids:
+            self.sandboxes[0]._client.destroy_batch(ids)
+            for sb in self.sandboxes:
+                sb._destroyed = True
 
     def __enter__(self) -> SandboxGroup:
         return self
@@ -232,9 +274,16 @@ class SandboxEngine:
         *,
         daemon_url: str | None = None,
         data_dir: str | Path | None = None,
+        unix_socket: str | Path | None = None,
+        use_unix_socket: bool = False,
     ) -> None:
         self._owns_client = client is None
-        self.client = client or KestrelClient(base_url=daemon_url, data_dir=data_dir)
+        self.client = client or KestrelClient(
+            base_url=daemon_url,
+            data_dir=data_dir,
+            unix_socket=unix_socket,
+            use_unix_socket=use_unix_socket,
+        )
 
     @property
     def backend(self) -> str:
@@ -309,6 +358,11 @@ class SandboxEngine:
         policy: IsolationPolicy | None = None,
     ) -> Sandbox:
         return self.fork_group(snapshot, count=1, kv_prefix_id=kv_prefix_id, policy=policy)[0]
+
+    def exec_batch(self, items: list[dict[str, Any]]) -> list[ExecResult]:
+        """Execute commands across multiple sandboxes concurrently in a single Rust daemon call."""
+        resp = self.client.exec_batch(items)
+        return [ExecResult(**r) for r in resp["results"]]
 
     def close(self) -> None:
         if self._owns_client:
@@ -422,9 +476,21 @@ class AsyncSandboxEngine:
         *,
         daemon_url: str | None = None,
         data_dir: str | Path | None = None,
+        unix_socket: str | Path | None = None,
+        use_unix_socket: bool = False,
     ) -> None:
         self._owns_client = client is None
-        self.client = client or AsyncKestrelClient(base_url=daemon_url, data_dir=data_dir)
+        self.client = client or AsyncKestrelClient(
+            base_url=daemon_url,
+            data_dir=data_dir,
+            unix_socket=unix_socket,
+            use_unix_socket=use_unix_socket,
+        )
+
+    async def exec_batch(self, items: list[dict[str, Any]]) -> list[ExecResult]:
+        """Execute commands across multiple sandboxes concurrently in one Rust daemon call."""
+        resp = await self.client.exec_batch(items)
+        return [ExecResult(**r) for r in resp["results"]]
 
     async def prepare_snapshot(
         self,

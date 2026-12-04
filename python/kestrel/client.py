@@ -47,7 +47,7 @@ def _pick_free_port(host: str = "127.0.0.1") -> int:
 
 
 class KestrelDaemonProcess:
-    """Manages an embedded local `kestrel daemon` subprocess."""
+    """Manages an embedded local `kestrel daemon` subprocess (TCP and/or Unix Domain Socket)."""
 
     def __init__(
         self,
@@ -55,9 +55,10 @@ class KestrelDaemonProcess:
         port: int | None = None,
         data_dir: str | Path | None = None,
         worker_heartbeat_timeout_ms: int = 15_000,
+        unix_socket: str | Path | None = None,
+        use_unix_socket: bool = False,
     ) -> None:
         self.host = host
-        self.port = port or _pick_free_port(host)
         self._owned_tmp = data_dir is None
         self.data_dir = (
             Path(data_dir)
@@ -65,7 +66,19 @@ class KestrelDaemonProcess:
             else Path(tempfile.mkdtemp(prefix="kestrel-daemon-"))
         )
         self.worker_heartbeat_timeout_ms = worker_heartbeat_timeout_ms
-        self.base_url = f"http://{self.host}:{self.port}"
+        if unix_socket is not None:
+            self.unix_socket: Path | None = Path(unix_socket)
+        elif use_unix_socket and os.name == "posix":
+            self.unix_socket = self.data_dir / "kestrel.sock"
+        else:
+            self.unix_socket = None
+
+        if self.unix_socket is not None and port is None:
+            self.port = 0
+            self.base_url = "http://kestrel.local"
+        else:
+            self.port = port if port is not None else _pick_free_port(host)
+            self.base_url = f"http://{self.host}:{self.port}"
         self._proc: subprocess.Popen[bytes] | None = None
 
     def start(self, timeout_s: float = 10.0) -> str:
@@ -85,6 +98,8 @@ class KestrelDaemonProcess:
             "--worker-heartbeat-timeout-ms",
             str(self.worker_heartbeat_timeout_ms),
         ]
+        if self.unix_socket is not None:
+            cmd.extend(["--unix-socket", str(self.unix_socket)])
         self._proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
@@ -92,19 +107,29 @@ class KestrelDaemonProcess:
         )
         atexit.register(self.stop)
 
+        transport = (
+            httpx.HTTPTransport(uds=str(self.unix_socket))
+            if self.unix_socket is not None
+            else None
+        )
         deadline = time.monotonic() + timeout_s
         last_err: Exception | None = None
-        while time.monotonic() < deadline:
-            if self._proc.poll() is not None:
-                stderr = self._proc.stderr.read().decode("utf-8", errors="replace") if self._proc.stderr else ""
-                raise RuntimeError(f"kestrel daemon exited prematurely: {stderr}")
-            try:
-                r = httpx.get(f"{self.base_url}/v1/health", timeout=0.5)
-                if r.status_code == 200:
-                    return self.base_url
-            except Exception as e:
-                last_err = e
-            time.sleep(0.03)
+        with httpx.Client(base_url=self.base_url, transport=transport, timeout=0.5) as probe:
+            while time.monotonic() < deadline:
+                if self._proc.poll() is not None:
+                    stderr = (
+                        self._proc.stderr.read().decode("utf-8", errors="replace")
+                        if self._proc.stderr
+                        else ""
+                    )
+                    raise RuntimeError(f"kestrel daemon exited prematurely: {stderr}")
+                try:
+                    r = probe.get("/v1/health")
+                    if r.status_code == 200:
+                        return self.base_url
+                except Exception as e:
+                    last_err = e
+                time.sleep(0.03)
 
         self.stop()
         raise TimeoutError(f"Timed out waiting for kestrel daemon at {self.base_url}: {last_err}")
@@ -131,7 +156,7 @@ class KestrelDaemonProcess:
 
 
 class KestrelClient:
-    """Synchronous client for the Kestrel Rust runtime daemon."""
+    """Synchronous client for the Kestrel Rust runtime daemon (TCP or zero-TCP Unix Domain Socket)."""
 
     def __init__(
         self,
@@ -139,16 +164,42 @@ class KestrelClient:
         auto_start: bool = True,
         data_dir: str | Path | None = None,
         timeout: float = 60.0,
+        unix_socket: str | Path | None = None,
+        use_unix_socket: bool = False,
     ) -> None:
         self._daemon: KestrelDaemonProcess | None = None
-        if base_url is None:
+        resolved_uds: Path | None = Path(unix_socket) if unix_socket is not None else None
+        if base_url is None and resolved_uds is None:
             if not auto_start:
-                base_url = os.environ.get("KESTREL_URL", "http://127.0.0.1:7890")
+                env_uds = os.environ.get("KESTREL_UNIX_SOCKET")
+                if env_uds:
+                    resolved_uds = Path(env_uds)
+                    base_url = "http://kestrel.local"
+                else:
+                    base_url = os.environ.get("KESTREL_URL", "http://127.0.0.1:7890")
             else:
-                self._daemon = KestrelDaemonProcess(data_dir=data_dir)
+                self._daemon = KestrelDaemonProcess(
+                    data_dir=data_dir,
+                    use_unix_socket=use_unix_socket,
+                )
                 base_url = self._daemon.start()
-        self.base_url = base_url.rstrip("/")
-        self._http = httpx.Client(base_url=self.base_url, timeout=timeout)
+                resolved_uds = self._daemon.unix_socket
+        elif resolved_uds is not None:
+            if auto_start and not resolved_uds.exists():
+                self._daemon = KestrelDaemonProcess(
+                    data_dir=data_dir,
+                    unix_socket=resolved_uds,
+                )
+                base_url = self._daemon.start()
+            else:
+                base_url = base_url or "http://kestrel.local"
+
+        self.unix_socket: Path | None = resolved_uds
+        self.base_url = (base_url or "http://kestrel.local").rstrip("/")
+        transport = (
+            httpx.HTTPTransport(uds=str(resolved_uds)) if resolved_uds is not None else None
+        )
+        self._http = httpx.Client(base_url=self.base_url, transport=transport, timeout=timeout)
 
     def close(self) -> None:
         self._http.close()
@@ -173,12 +224,18 @@ class KestrelClient:
             raise RuntimeError(f"Kestrel API {method} {path} failed ({resp.status_code}): {detail}")
         return resp.json()
 
-    # Health & Telemetry
+    # Health, Telemetry & Prometheus Metrics
     def health(self) -> dict[str, Any]:
         return self._req("GET", "/v1/health")
 
     def telemetry(self) -> dict[str, Any]:
         return self._req("GET", "/v1/telemetry")
+
+    def metrics_prometheus(self) -> str:
+        """Fetch raw Prometheus 0.0.4 text exposition metrics from `GET /metrics`."""
+        resp = self._http.get("/metrics")
+        resp.raise_for_status()
+        return resp.text
 
     # Snapshots & Sandboxes
     def prepare_snapshot(
@@ -254,6 +311,10 @@ class KestrelClient:
             payload["timeout_ms"] = timeout_ms
         return self._req("POST", f"/v1/sandboxes/{sandbox_id}/exec", json=payload)
 
+    def exec_batch(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Execute commands across multiple sandboxes concurrently in one daemon roundtrip."""
+        return self._req("POST", "/v1/sandboxes/exec_batch", json={"items": items})
+
     def write_file(self, sandbox_id: str, rel_path: str, content: str) -> dict[str, Any]:
         return self._req(
             "POST",
@@ -273,6 +334,10 @@ class KestrelClient:
 
     def destroy_sandbox(self, sandbox_id: str) -> dict[str, Any]:
         return self._req("DELETE", f"/v1/sandboxes/{sandbox_id}")
+
+    def destroy_batch(self, sandbox_ids: list[str]) -> dict[str, Any]:
+        """Destroy multiple sandboxes in a single daemon roundtrip."""
+        return self._req("POST", "/v1/sandboxes/destroy_batch", json={"sandbox_ids": sandbox_ids})
 
     # Profiler
     def record_stage(
@@ -328,6 +393,13 @@ class KestrelClient:
 
     def worker_heartbeat(self, worker_id: str) -> dict[str, Any]:
         return self._req("POST", f"/v1/router/workers/{worker_id}/heartbeat")
+
+    def drain_worker(self, worker_id: str) -> dict[str, Any]:
+        return self._req("POST", f"/v1/router/workers/{worker_id}/drain")
+
+    def report_worker_error(self, worker_id: str, cooldown_ms: int | None = None) -> dict[str, Any]:
+        payload = {"cooldown_ms": cooldown_ms} if cooldown_ms is not None else {}
+        return self._req("POST", f"/v1/router/workers/{worker_id}/error", json=payload)
 
     def evict_worker(self, worker_id: str) -> dict[str, Any]:
         return self._req("POST", f"/v1/router/workers/{worker_id}/evict")
@@ -399,7 +471,7 @@ class KestrelClient:
 
 
 class AsyncKestrelClient:
-    """High-concurrency async client for the Kestrel Rust runtime daemon."""
+    """High-concurrency async client for the Kestrel Rust runtime daemon (TCP or UDS)."""
 
     def __init__(
         self,
@@ -407,17 +479,44 @@ class AsyncKestrelClient:
         auto_start: bool = True,
         data_dir: str | Path | None = None,
         timeout: float = 60.0,
+        unix_socket: str | Path | None = None,
+        use_unix_socket: bool = False,
     ) -> None:
         self._daemon: KestrelDaemonProcess | None = None
-        if base_url is None:
+        resolved_uds: Path | None = Path(unix_socket) if unix_socket is not None else None
+        if base_url is None and resolved_uds is None:
             if not auto_start:
-                base_url = os.environ.get("KESTREL_URL", "http://127.0.0.1:7890")
+                env_uds = os.environ.get("KESTREL_UNIX_SOCKET")
+                if env_uds:
+                    resolved_uds = Path(env_uds)
+                    base_url = "http://kestrel.local"
+                else:
+                    base_url = os.environ.get("KESTREL_URL", "http://127.0.0.1:7890")
             else:
-                self._daemon = KestrelDaemonProcess(data_dir=data_dir)
+                self._daemon = KestrelDaemonProcess(
+                    data_dir=data_dir,
+                    use_unix_socket=use_unix_socket,
+                )
                 base_url = self._daemon.start()
-        self.base_url = base_url.rstrip("/")
+                resolved_uds = self._daemon.unix_socket
+        elif resolved_uds is not None:
+            if auto_start and not resolved_uds.exists():
+                self._daemon = KestrelDaemonProcess(
+                    data_dir=data_dir,
+                    unix_socket=resolved_uds,
+                )
+                base_url = self._daemon.start()
+            else:
+                base_url = base_url or "http://kestrel.local"
+
+        self.unix_socket: Path | None = resolved_uds
+        self.base_url = (base_url or "http://kestrel.local").rstrip("/")
+        transport = (
+            httpx.AsyncHTTPTransport(uds=str(resolved_uds)) if resolved_uds is not None else None
+        )
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
+            transport=transport,
             timeout=timeout,
             limits=httpx.Limits(max_connections=256, max_keepalive_connections=64),
         )
@@ -450,6 +549,11 @@ class AsyncKestrelClient:
 
     async def telemetry(self) -> dict[str, Any]:
         return await self._req("GET", "/v1/telemetry")
+
+    async def metrics_prometheus(self) -> str:
+        resp = await self._http.get("/metrics")
+        resp.raise_for_status()
+        return resp.text
 
     async def prepare_snapshot(
         self,
@@ -521,6 +625,9 @@ class AsyncKestrelClient:
             payload["timeout_ms"] = timeout_ms
         return await self._req("POST", f"/v1/sandboxes/{sandbox_id}/exec", json=payload)
 
+    async def exec_batch(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        return await self._req("POST", "/v1/sandboxes/exec_batch", json={"items": items})
+
     async def write_file(self, sandbox_id: str, rel_path: str, content: str) -> dict[str, Any]:
         return await self._req(
             "POST",
@@ -541,6 +648,11 @@ class AsyncKestrelClient:
     async def destroy_sandbox(self, sandbox_id: str) -> dict[str, Any]:
         return await self._req("DELETE", f"/v1/sandboxes/{sandbox_id}")
 
+    async def destroy_batch(self, sandbox_ids: list[str]) -> dict[str, Any]:
+        return await self._req(
+            "POST", "/v1/sandboxes/destroy_batch", json={"sandbox_ids": sandbox_ids}
+        )
+
     async def record_stage(
         self,
         stage: str,
@@ -560,6 +672,15 @@ class AsyncKestrelClient:
 
     async def register_worker(self, **kwargs: Any) -> dict[str, Any]:
         return await self._req("POST", "/v1/router/workers", json=kwargs)
+
+    async def drain_worker(self, worker_id: str) -> dict[str, Any]:
+        return await self._req("POST", f"/v1/router/workers/{worker_id}/drain")
+
+    async def report_worker_error(
+        self, worker_id: str, cooldown_ms: int | None = None
+    ) -> dict[str, Any]:
+        payload = {"cooldown_ms": cooldown_ms} if cooldown_ms is not None else {}
+        return await self._req("POST", f"/v1/router/workers/{worker_id}/error", json=payload)
 
     async def route_session(
         self,

@@ -20,7 +20,7 @@ function getConfig() {
   };
 }
 
-function fetchJson(urlStr, timeoutMs = 1500) {
+function fetchText(urlStr, timeoutMs = 1500) {
   return new Promise((resolve, reject) => {
     const lib = urlStr.startsWith("https://") ? https : http;
     const req = lib.get(urlStr, { timeout: timeoutMs }, (res) => {
@@ -28,11 +28,7 @@ function fetchJson(urlStr, timeoutMs = 1500) {
       res.on("data", (chunk) => (body += chunk));
       res.on("end", () => {
         if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-          try {
-            resolve(JSON.parse(body));
-          } catch (err) {
-            reject(err);
-          }
+          resolve(body);
         } else {
           reject(new Error(`HTTP ${res.statusCode}`));
         }
@@ -44,6 +40,11 @@ function fetchJson(urlStr, timeoutMs = 1500) {
     });
     req.on("error", reject);
   });
+}
+
+async function fetchJson(urlStr, timeoutMs = 1500) {
+  const body = await fetchText(urlStr, timeoutMs);
+  return JSON.parse(body);
 }
 
 class KestrelTreeItem extends vscode.TreeItem {
@@ -94,6 +95,18 @@ class KestrelOverviewProvider {
           command: "kestrel.preflight",
           title: "Run Pre-Flight",
         }),
+        new KestrelTreeItem("Audit Hugging Face Model...", "--hf-model AutoTokenizer", vscode.TreeItemCollapsibleState.None, "search", {
+          command: "kestrel.preflightHfModel",
+          title: "Run Pre-Flight on HF Model",
+        }),
+        new KestrelTreeItem("Export Mixed-Precision YAML", "FP8 / NVFP4 KL Compiler", vscode.TreeItemCollapsibleState.None, "file-code", {
+          command: "kestrel.exportPrecision",
+          title: "Export Mixed-Precision",
+        }),
+        new KestrelTreeItem("Inspect Prometheus /metrics", "Live OpenMetrics text", vscode.TreeItemCollapsibleState.None, "graph", {
+          command: "kestrel.viewMetrics",
+          title: "Inspect Prometheus Metrics",
+        }),
         new KestrelTreeItem("Open Mission Control", "Live Web Dashboard", vscode.TreeItemCollapsibleState.None, "dashboard", {
           command: "kestrel.openDashboard",
           title: "Open Dashboard",
@@ -102,7 +115,7 @@ class KestrelOverviewProvider {
           command: "kestrel.benchSandbox",
           title: "Benchmark",
         }),
-        new KestrelTreeItem("Initialize kestrel.yaml", "Starter Config", vscode.TreeItemCollapsibleState.None, "new-file", {
+        new KestrelTreeItem("Initialize kestrel.yaml", "Starter Config + Schema", vscode.TreeItemCollapsibleState.None, "new-file", {
           command: "kestrel.initConfig",
           title: "Init Config",
         }),
@@ -187,8 +200,8 @@ class KestrelOverviewProvider {
           "symbol-keyword"
         ),
         new KestrelTreeItem(
-          "Stragglers / Spot Failovers",
-          `${router.stragglers_cut || 0} cut · ${router.spot_failovers || 0} failovers`,
+          "Stragglers / Failovers / Breakers",
+          `${router.stragglers_cut || 0} cut · ${router.spot_failovers || 0} failovers · ${router.circuit_breakers_tripped || 0} tripped`,
           vscode.TreeItemCollapsibleState.None,
           "shield"
         ),
@@ -238,11 +251,11 @@ function buildDashboardHtml(daemonUrl) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Kestrel Mission Control</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #070a10; color: #e2e8f0; font-family: system-ui, sans-serif; overflow: hidden; }
-  iframe { border: none; width: 100%; height: 100vh; display: block; }
-  .banner { padding: 10px 16px; background: #0e1420; border-bottom: 1px solid #1e293b; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
-  .banner span { color: #94a3b8; }
-  .banner strong { color: #ff8c24; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; color: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; overflow: hidden; }
+  iframe { border: none; width: 100%; height: calc(100vh - 38px); display: block; }
+  .banner { height: 38px; padding: 0 16px; background: #0a0a0a; border-bottom: 1px solid #222222; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .banner span { color: #888888; }
+  .banner strong { color: #ffffff; letter-spacing: 0.04em; }
 </style>
 </head>
 <body>
@@ -283,11 +296,22 @@ function activate(context) {
       provider.update(data, true);
       const forkMs = Number(data.mean_fork_ms || 0).toFixed(2);
       const gpuEff = Number((data.profiler && data.profiler.gpu_utilization_efficiency_pct) || 100).toFixed(0);
-      statusBar.text = `$(zap) Kestrel: ${forkMs}ms CoW · GPU ${gpuEff}%`;
-      statusBar.backgroundColor = undefined;
+      const hist = Array.isArray(data.guardian_history) ? data.guardian_history : [];
+      const latest = hist.length > 0 ? hist[hist.length - 1] : null;
+      if (latest && latest.status === "ROLLBACK_REQUIRED") {
+        statusBar.text = `$(warning) Kestrel: ROLLBACK (KL ${Number(latest.kl_train_rollout || 0).toFixed(3)})`;
+        statusBar.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
+      } else if (latest && latest.status === "THROTTLE") {
+        statusBar.text = `$(shield) Kestrel: THROTTLE · GPU ${gpuEff}%`;
+        statusBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+      } else {
+        statusBar.text = `$(zap) Kestrel: ${forkMs}ms CoW · GPU ${gpuEff}%`;
+        statusBar.backgroundColor = undefined;
+      }
     } catch (_err) {
       provider.update(null, false);
       statusBar.text = "$(circle-slash) Kestrel: Offline";
+      statusBar.backgroundColor = undefined;
     }
   }
 
@@ -296,6 +320,61 @@ function activate(context) {
     vscode.commands.registerCommand("kestrel.preflight", () => {
       const { cliCommand } = getConfig();
       runInTerminal("Kestrel Pre-Flight", `${cliCommand} preflight --precision fp8_e4m3`);
+    }),
+    vscode.commands.registerCommand("kestrel.preflightHfModel", async () => {
+      const { cliCommand } = getConfig();
+      const modelId = await vscode.window.showInputBox({
+        title: "Kestrel Pre-Flight — Hugging Face Tokenizer Audit",
+        prompt: "Enter a Hugging Face model ID or local path (requires kestrel-rl[torch])",
+        placeHolder: "Qwen/Qwen2.5-Coder-7B-Instruct",
+      });
+      if (!modelId) {
+        return;
+      }
+      const template = await vscode.window.showQuickPick(["chatml", "qwen3", "llama3", "deepseek"], {
+        title: "Select Chat Template Preset",
+        placeHolder: "chatml",
+      });
+      if (!template) {
+        return;
+      }
+      const precision = await vscode.window.showQuickPick(["nvfp4", "fp8_e4m3", "fp8_e5m2", "int8", "bf16"], {
+        title: "Select Target Rollout Precision",
+        placeHolder: "fp8_e4m3",
+      });
+      if (!precision) {
+        return;
+      }
+      runInTerminal(
+        "Kestrel Pre-Flight (HF)",
+        `${cliCommand} preflight --hf-model "${modelId}" --template ${template} --precision ${precision}`
+      );
+    }),
+    vscode.commands.registerCommand("kestrel.exportPrecision", async () => {
+      const { cliCommand } = getConfig();
+      const precision = await vscode.window.showQuickPick(["nvfp4", "fp8_e4m3", "fp8_e5m2", "int8"], {
+        title: "Compile Mixed-Precision Rollout Config",
+        placeHolder: "fp8_e4m3",
+      });
+      if (!precision) {
+        return;
+      }
+      runInTerminal(
+        "Kestrel Precision Export",
+        `${cliCommand} preflight --precision ${precision} --skip-security --export-precision kestrel_mixed_precision.yaml`
+      );
+    }),
+    vscode.commands.registerCommand("kestrel.viewMetrics", async () => {
+      const { daemonUrl } = getConfig();
+      try {
+        const text = await fetchText(`${daemonUrl}/metrics`, 2000);
+        const doc = await vscode.workspace.openTextDocument({ content: text, language: "plaintext" });
+        await vscode.window.showTextDocument(doc, { preview: false });
+      } catch (err) {
+        vscode.window.showWarningMessage(
+          `Could not fetch Prometheus /metrics from ${daemonUrl}: ${err.message}. Start the Kestrel daemon first.`
+        );
+      }
     }),
     vscode.commands.registerCommand("kestrel.benchSandbox", () => {
       const { cliCommand } = getConfig();

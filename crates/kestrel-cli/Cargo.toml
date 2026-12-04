@@ -16,15 +16,18 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
-kestrel-profiler = { version = "0.1.0", path = "../kestrel-profiler" }
-kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
-kestrel-router = { version = "0.1.0", path = "../kestrel-router" }
-kestrel-sandbox = { version = "0.1.0", path = "../kestrel-sandbox" }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+kestrel-profiler = { version = "0.2.0", path = "../kestrel-profiler" }
+kestrel-protocol = { version = "0.2.0", path = "../kestrel-protocol" }
+kestrel-router = { version = "0.2.0", path = "../kestrel-router" }
+kestrel-sandbox = { version = "0.2.0", path = "../kestrel-sandbox" }
 parking_lot = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
+tower = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

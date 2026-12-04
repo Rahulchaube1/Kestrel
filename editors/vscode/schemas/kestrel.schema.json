@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rahulchaube1.github.io/Kestrel/kestrel.schema.json",
+  "title": "Kestrel Runtime Configuration (kestrel.yaml)",
+  "description": "Configuration schema for the Kestrel Agentic Post-Training Runtime.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Kestrel configuration schema version."
+    },
+    "project": {
+      "type": "string",
+      "description": "Human-readable project or RL run identifier."
+    },
+    "sandbox": {
+      "type": "object",
+      "description": "CoW Snapshot-Fork Sandbox Engine settings.",
+      "properties": {
+        "backend": {
+          "type": "string",
+          "enum": ["auto", "overlay_fs_kernel", "apfs_clonefile", "reflink_cow", "hardlink_cow", "firecracker_micro_vm"],
+          "default": "auto"
+        },
+        "isolate_network": { "type": "boolean", "default": true },
+        "isolate_pid": { "type": "boolean", "default": true },
+        "enable_seccomp": { "type": "boolean", "default": true },
+        "sanitize_env": { "type": "boolean", "default": true },
+        "timeout_ms": { "type": "integer", "minimum": 50, "default": 30000 }
+      }
+    },
+    "preflight": {
+      "type": "object",
+      "description": "Zero-Collapse Pre-Flight Gate settings.",
+      "properties": {
+        "hf_model": { "type": ["string", "null"], "description": "Optional Hugging Face AutoTokenizer model ID or local path." },
+        "template_preset": { "type": "string", "enum": ["chatml", "qwen3", "llama3", "deepseek"], "default": "chatml" },
+        "target_precision": { "type": "string", "enum": ["nvfp4", "fp8_e4m3", "fp8_e5m2", "int8", "bf16"], "default": "nvfp4" },
+        "kl_budget": { "type": "number", "minimum": 0.0001, "default": 0.005 },
+        "run_security_audit": { "type": "boolean", "default": true }
+      }
+    },
+    "guardian": {
+      "type": "object",
+      "description": "LiveGuardian & TIMStabilizer thresholds.",
+      "properties": {
+        "max_kl_warn": { "type": "number", "default": 0.025 },
+        "max_kl_rollback": { "type": "number", "default": 0.08 },
+        "min_entropy": { "type": "number", "default": 0.08 },
+        "canary_every_n_steps": { "type": "integer", "minimum": 1, "default": 25 },
+        "tim_mode": { "type": "string", "enum": ["tis", "seq_tis", "icepop", "seq_icepop", "hybrid"], "default": "hybrid" }
+      }
+    },
+    "router": {
+      "type": "object",
+      "description": "Zero-GIL Radix Prefix-Tree Router & Straggler Killer settings.",
+      "properties": {
+        "daemon_url": { "type": "string", "default": "http://127.0.0.1:7890" },
+        "unix_socket": { "type": ["string", "null"], "description": "Optional Unix domain socket path for zero-TCP IPC." },
+        "quorum_ratio": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.75 },
+        "straggler_median_multiplier": { "type": "number", "minimum": 1.0, "default": 2.2 }
+      }
+    }
+  }
+}

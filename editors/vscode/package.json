@@ -1,8 +1,8 @@
 {
   "name": "kestrel-rl",
   "displayName": "Kestrel — Agentic Post-Training Runtime & Mission Control",
-  "description": "Zero-collapse Pre-Flight TBDL auditor, <1ms CoW OverlayFS sandbox runner, 5-stage RL bottleneck auto-tuner, and live Mission Control dashboard for TRL, Halo, Unsloth, vLLM & SGLang.",
-  "version": "0.1.0",
+  "description": "Zero-collapse Pre-Flight TBDL auditor, <1ms CoW OverlayFS sandbox runner, TIM/DAPO stabilizer, Prometheus telemetry, and live Mission Control for TRL, verl, OpenRLHF, Halo, Unsloth, vLLM & SGLang.",
+  "version": "0.2.0",
   "publisher": "rahulchaube1",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -15,15 +15,18 @@
     "url": "https://github.com/Rahulchaube1/Kestrel/issues"
   },
   "galleryBanner": {
-    "color": "#0B0F17",
+    "color": "#000000",
     "theme": "dark"
   },
   "keywords": [
     "reinforcement-learning",
     "rlhf",
     "grpo",
+    "dapo",
     "post-training",
     "ai-agents",
+    "verl",
+    "openrlhf",
     "vllm",
     "sglang",
     "trl",
@@ -47,10 +50,24 @@
     "onView:kestrel.overview",
     "onCommand:kestrel.openDashboard",
     "onCommand:kestrel.preflight",
+    "onCommand:kestrel.preflightHfModel",
+    "onCommand:kestrel.viewMetrics",
     "onCommand:kestrel.startDaemon"
   ],
   "main": "./src/extension.js",
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": ["kestrel.json", ".kestrel.json"],
+        "url": "./schemas/kestrel.schema.json"
+      }
+    ],
+    "yamlValidation": [
+      {
+        "fileMatch": ["kestrel.yaml", "kestrel.yml", ".kestrel.yaml"],
+        "url": "./schemas/kestrel.schema.json"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -80,6 +97,24 @@
         "title": "Run Zero-Collapse Pre-Flight Audit",
         "category": "Kestrel",
         "icon": "$(shield)"
+      },
+      {
+        "command": "kestrel.preflightHfModel",
+        "title": "Run Pre-Flight Audit on Hugging Face Model...",
+        "category": "Kestrel",
+        "icon": "$(search)"
+      },
+      {
+        "command": "kestrel.exportPrecision",
+        "title": "Export Mixed-Precision Rollout YAML (FP8/NVFP4)",
+        "category": "Kestrel",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "kestrel.viewMetrics",
+        "title": "Inspect Live Prometheus /metrics",
+        "category": "Kestrel",
+        "icon": "$(graph)"
       },
       {
         "command": "kestrel.startDaemon",
@@ -125,9 +160,14 @@
           "group": "navigation@2"
         },
         {
-          "command": "kestrel.refresh",
+          "command": "kestrel.viewMetrics",
           "when": "view == kestrel.overview",
           "group": "navigation@3"
+        },
+        {
+          "command": "kestrel.refresh",
+          "when": "view == kestrel.overview",
+          "group": "navigation@4"
         }
       ]
     },

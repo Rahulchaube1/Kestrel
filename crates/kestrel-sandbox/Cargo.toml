@@ -10,7 +10,7 @@ categories = ["os::linux-apis", "virtualization", "science"]
 
 [dependencies]
 anyhow = { workspace = true }
-kestrel-protocol = { version = "0.1.0", path = "../kestrel-protocol" }
+kestrel-protocol = { version = "0.2.0", path = "../kestrel-protocol" }
 libc = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true }

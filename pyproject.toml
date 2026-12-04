@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kestrel-rl"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ultra-lightweight Rust + Python CoW sandboxing, zero-collapse safety shield, and zero-GIL orchestration runtime for Agentic Post-Training"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
-authors = [{ name = "Kestrel Contributors" }]
+authors = [{ name = "Rahul Chaube", email = "rc3649@srmist.edu.in" }]
 keywords = [
     "reinforcement-learning",
     "post-training",

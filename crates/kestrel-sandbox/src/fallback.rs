@@ -24,9 +24,36 @@ pub type BranchOutput = (String, Vec<(String, usize, f64)>);
 #[cfg(target_os = "linux")]
 const FICLONE: libc::c_ulong = 0x4004_9409;
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32) -> libc::c_int;
+}
+
+#[cfg(target_os = "macos")]
+fn try_macos_clonefile(src: &Path, dst: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_src) = CString::new(src.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let Ok(c_dst) = CString::new(dst.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // Single-syscall O(1) APFS copy-on-write clone of an entire file or directory tree.
+    unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), 0) == 0 }
+}
+
 fn clone_file_cow(src: &Path, dst: &Path) -> Result<bool> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = fs::remove_file(dst);
+        if try_macos_clonefile(src, dst) {
+            return Ok(true);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -49,7 +76,28 @@ fn clone_file_cow(src: &Path, dst: &Path) -> Result<bool> {
     Ok(false)
 }
 
-fn clone_dir_cow(src: &Path, dst: &Path) -> Result<bool> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloneMode {
+    #[allow(dead_code)]
+    ApfsClonefile,
+    Reflink,
+    Copy,
+}
+
+fn clone_dir_cow(src: &Path, dst: &Path) -> Result<CloneMode> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if dst.exists() {
+            let _ = fs::remove_dir_all(dst);
+        }
+        if try_macos_clonefile(src, dst) {
+            return Ok(CloneMode::ApfsClonefile);
+        }
+    }
+
     let mut used_reflink = false;
     fs::create_dir_all(dst)?;
     for entry in WalkDir::new(src).follow_links(false) {
@@ -76,7 +124,11 @@ fn clone_dir_cow(src: &Path, dst: &Path) -> Result<bool> {
             used_reflink = true;
         }
     }
-    Ok(used_reflink)
+    Ok(if used_reflink {
+        CloneMode::Reflink
+    } else {
+        CloneMode::Copy
+    })
 }
 
 struct FallbackSandbox {
@@ -90,7 +142,7 @@ struct FallbackSandbox {
 pub struct FallbackBackend {
     root_dir: PathBuf,
     sandboxes: RwLock<HashMap<String, FallbackSandbox>>,
-    used_reflink: RwLock<bool>,
+    clone_mode: RwLock<CloneMode>,
 }
 
 impl FallbackBackend {
@@ -100,15 +152,15 @@ impl FallbackBackend {
         Ok(Self {
             root_dir,
             sandboxes: RwLock::new(HashMap::new()),
-            used_reflink: RwLock::new(false),
+            clone_mode: RwLock::new(CloneMode::Copy),
         })
     }
 
     pub fn backend_kind(&self) -> SandboxBackendKind {
-        if *self.used_reflink.read() {
-            SandboxBackendKind::ReflinkCow
-        } else {
-            SandboxBackendKind::HardlinkCow
+        match *self.clone_mode.read() {
+            CloneMode::ApfsClonefile => SandboxBackendKind::ApfsClonefile,
+            CloneMode::Reflink => SandboxBackendKind::ReflinkCow,
+            CloneMode::Copy => SandboxBackendKind::HardlinkCow,
         }
     }
 
@@ -125,9 +177,9 @@ impl FallbackBackend {
         if work_dir.exists() {
             let _ = fs::remove_dir_all(&work_dir);
         }
-        let reflink = clone_dir_cow(source_dir, &work_dir)?;
-        if reflink {
-            *self.used_reflink.write() = true;
+        let mode = clone_dir_cow(source_dir, &work_dir)?;
+        if mode != CloneMode::Copy {
+            *self.clone_mode.write() = mode;
         }
         self.sandboxes.write().insert(
             sandbox_id,

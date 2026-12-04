@@ -62,17 +62,34 @@ def make_kestrel_reward_fn(
         t0 = time.perf_counter()
         rewards: list[float] = []
         with engine.fork_group(snapshot, count=len(texts), policy=policy) as group:
-            for sb, comp_text in zip(group, texts, strict=True):
+            valid_indices: list[int] = []
+            valid_sandboxes: list[Sandbox] = []
+            for idx, (sb, comp_text) in enumerate(zip(group, texts, strict=True)):
                 try:
                     if apply_completion_fn is not None:
                         apply_completion_fn(sb, comp_text)
                     else:
                         code = extract_python_code_block(comp_text)
                         sb.write_file(target_file, code)
-                    res = sb.evaluate_hidden(eval_command, timeout_ms=timeout_ms)
-                    rewards.append(1.0 if res.ok else 0.0)
+                    valid_indices.append(idx)
+                    valid_sandboxes.append(sb)
                 except Exception:
-                    rewards.append(0.0)
+                    pass
+
+            rewards = [0.0] * len(texts)
+            if valid_sandboxes:
+                items = [
+                    {
+                        "sandbox_id": sb.sandbox_id,
+                        "command": eval_command,
+                        "timeout_ms": timeout_ms,
+                        "mount_hidden_tests": True,
+                    }
+                    for sb in valid_sandboxes
+                ]
+                results = engine.exec_batch(items)
+                for idx, res in zip(valid_indices, results, strict=True):
+                    rewards[idx] = 1.0 if res.ok else 0.0
 
         if profiler is not None:
             profiler.record("sandbox_env", (time.perf_counter() - t0) * 1000.0)
