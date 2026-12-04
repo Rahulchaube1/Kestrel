@@ -309,7 +309,7 @@
 <script>
 const installs = {
   curl: "curl -fsSL https://raw.githubusercontent.com/Rahulchaube1/Kestrel/main/install.sh | sh",
-  pip: "git clone https://github.com/Rahulchaube1/Kestrel && cd Kestrel && cargo build --release --bin kestrel && pip install -e .",
+  pip: "pip install git+https://github.com/Rahulchaube1/Kestrel.git",
   vscode: "code --install-extension kestrel-rl.vsix   # Download from GitHub Releases",
   docker: "docker run --rm -p 7890:7890 ghcr.io/rahulchaube1/kestrel:latest"
 };

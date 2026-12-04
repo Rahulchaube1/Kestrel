@@ -33,6 +33,10 @@
 
 Most agentic RL stacks spend **70%–90% of step wall-clock time** on container startup, filesystem copies, Python queueing overhead, and GRPO stragglers, while silent bugs — **token loss-mask leakage (TBDL)** and **trainer–rollout quantization drift** — quietly degrade runs without failing dashboards. Kestrel solves environment resets, safety verification, and session orchestration as a single universal runtime layer.
 
+<p align="center">
+  <img alt="Kestrel v0.2.0 live Linux OverlayFS CoW benchmark (3,560.6x faster) and Zero-Collapse Pre-Flight Audit" src="assets/kestrel-demo.gif" width="92%" />
+</p>
+
 ---
 
 ## Benchmarks

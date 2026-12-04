@@ -52,5 +52,5 @@ fi
 echo ""
 echo "Next steps:"
 echo "  1. Ensure ${INSTALL_DIR} is on your PATH"
-echo "  2. pip install kestrel-rl"
+echo "  2. pip install git+https://github.com/Rahulchaube1/Kestrel.git"
 echo "  3. kestrel-rl preflight"
